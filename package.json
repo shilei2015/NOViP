@@ -1,0 +1,14 @@
+{
+  "name": "pianke",
+  "private": true,
+  "engines": {
+    "node": "24.x"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "hls.js": "1.6.13",
+    "serve-handler": "6.1.8"
+  }
+}

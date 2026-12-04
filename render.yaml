@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: novip-web
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /
+    autoDeployTrigger: commit

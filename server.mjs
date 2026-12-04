@@ -1,0 +1,125 @@
+import { createServer } from 'node:http';
+import { createReadStream } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import serve from 'serve-handler';
+
+const root = fileURLToPath(new URL('.', import.meta.url));
+const detailUrl = 'https://api.wsyzy.net/api.php/provide/vod/';
+const suggestUrl = 'https://wsyzy.cc/index.php/ajax/suggest';
+const categories = {
+  all: [6, 13, 25, 29, 69, 20],
+  movies: [6, 7, 11],
+  series: [13, 14, 15, 16],
+  anime: [29, 30],
+  variety: [25, 26],
+  shorts: [65, 69, 76],
+  docs: [20],
+};
+const cache = new Map();
+
+function upstream(base, params) {
+  const url = new URL(base);
+  url.search = new URLSearchParams(params);
+  const key = url.href;
+  const saved = cache.get(key);
+  if (saved?.until > Date.now()) return saved.request;
+  const request = fetch(url, { signal: AbortSignal.timeout(8500) }).then(response => {
+    if (!response.ok) throw new Error(`Catalog HTTP ${response.status}`);
+    return response.json();
+  }).then(data => {
+    if (!Array.isArray(data.list)) throw new Error('Invalid catalog response');
+    return data;
+  }).catch(error => {
+    if (cache.get(key)?.request === request) cache.delete(key);
+    throw error;
+  });
+  cache.set(key, { until: Date.now() + 180_000, request });
+  if (cache.size > 160) cache.delete(cache.keys().next().value);
+  return request;
+}
+
+function normalize(row) {
+  if (!row.vod_name || !row.vod_id) return null;
+  const names = String(row.vod_play_from || '').split('$$$');
+  const sources = String(row.vod_play_url || '').split('$$$').map((line, index) => {
+    const episodes = line.split('#').flatMap(entry => {
+      const separator = entry.indexOf('$');
+      const url = entry.slice(separator + 1).trim();
+      if (!/^https?:\/\/[^\s]+\.(m3u8|mp4|webm)(?:[?#][^\s]*)?$/i.test(url)) return [];
+      return [{ title: separator > 0 ? entry.slice(0, separator).trim() : '正片', url }];
+    });
+    const name = names[index] === 'wsym3u8' ? '无损云' : `线路 ${index + 1}`;
+    return { id: `${names[index] || 'stream'}-${index}`, name, kind: 'native', episodes };
+  }).filter(source => source.episodes.length);
+  if (!sources.length) return null;
+  return {
+    id: `ws-${row.vod_id}`,
+    title: row.vod_name.replaceAll('$', ' / '),
+    label: row.type_name || '无损云',
+    year: row.vod_year || '',
+    note: row.vod_remarks || '',
+    poster: /^https?:\/\//i.test(row.vod_pic) ? row.vod_pic : '',
+    sources,
+  };
+}
+
+async function library(category, page) {
+  const types = Object.hasOwn(categories, category) ? categories[category] : categories.all;
+  const perType = types.length === 1 ? 20 : types.length === 2 ? 10 : types.length < 5 ? 5 : 4;
+  const upstreamPage = Math.ceil(page * perType / 20);
+  const offset = (page - 1) * perType % 20;
+  const responses = await Promise.allSettled(types.map(t => upstream(detailUrl, { ac: 'detail', t, pg: upstreamPage })));
+  const lists = responses.flatMap(response => response.status === 'fulfilled' ? [response.value] : []);
+  if (!lists.length) throw new Error('Catalog unavailable');
+  const rows = lists.flatMap(data => data.list.slice(offset, offset + perType));
+  if (category !== 'all') rows.sort((a, b) => String(b.vod_time).localeCompare(String(a.vod_time)));
+  const shows = rows.map(normalize).filter(Boolean);
+  return { shows, more: lists.some(data => data.list.length > offset + perType || Number(data.pagecount) > upstreamPage) };
+}
+
+function reply(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(data));
+}
+
+const port = Number(process.env.PORT || 8766);
+createServer(async (req, res) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return reply(res, 405, { error: '只支持 GET 和 HEAD。' });
+  const url = new URL(req.url, 'http://localhost');
+  const path = url.pathname;
+  try {
+    if (path === '/api/library') {
+      const page = Math.min(500, Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1));
+      return reply(res, 200, await library(url.searchParams.get('category'), page));
+    }
+    if (path === '/api/search') {
+      const wd = (url.searchParams.get('q') || '').trim().slice(0, 100);
+      if (!wd) return reply(res, 200, { shows: [] });
+      const result = await upstream(suggestUrl, { mid: 1, wd });
+      const ids = result.list.slice(0, 20).map(item => item.id).filter(id => /^\d+$/.test(id));
+      if (!ids.length) return reply(res, 200, { shows: [] });
+      const data = await upstream(detailUrl, { ac: 'detail', ids: ids.join(',') });
+      return reply(res, 200, { shows: data.list.map(normalize).filter(Boolean) });
+    }
+    const id = path.match(/^\/api\/show\/([0-9]{1,10})$/)?.[1];
+    if (id) {
+      const data = await upstream(detailUrl, { ac: 'detail', ids: id });
+      const show = data.list.map(normalize).find(Boolean);
+      return show ? reply(res, 200, { show }) : reply(res, 404, { error: '片库中找不到这部影片。' });
+    }
+    if (path === '/vendor/hls.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
+      if (req.method === 'HEAD') return res.end();
+      return createReadStream(new URL('./node_modules/hls.js/dist/hls.min.js', import.meta.url)).pipe(res);
+    }
+    if (/^\/(?:|(?:index|watch|recent|favorites)\.html|styles\.css|(?:app|catalog|collection|home|shared)\.js|assets\/[a-zA-Z0-9_.-]+)$/.test(path)) {
+      if (path === '/') req.url = '/index.html';
+      return await serve(req, res, { public: root, cleanUrls: false, directoryListing: false });
+    }
+    reply(res, 404, { error: '找不到这个页面。' });
+  } catch (error) {
+    console.error(error.message);
+    if (!res.headersSent) reply(res, 502, { error: '片库暂时无法访问，请稍后重试。' });
+    else res.end();
+  }
+}).listen(port, '0.0.0.0', () => console.log(`片刻 http://localhost:${port}`));

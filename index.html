@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101619">
+  <title>片刻 · 搜片</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/catalog.js" defer></script>
+  <script src="/shared.js" defer></script>
+  <script src="/home.js" defer></script>
+</head>
+<body>
+
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="wordmark" href="/" aria-label="片刻首页">
+        <span class="brand-mark"><svg><use href="/assets/icons.svg#i-play"></use></svg></span>
+        <span>片刻</span>
+      </a>
+      <nav aria-label="主导航">
+        <a href="/" aria-current="page"><svg><use href="/assets/icons.svg#i-search"></use></svg> 搜片</a>
+        <a href="/recent.html"><svg><use href="/assets/icons.svg#i-history"></use></svg> 最近观看</a>
+        <a href="/favorites.html"><svg><use href="/assets/icons.svg#i-bookmark"></use></svg> 收藏</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section id="home-view">
+      <div class="search-hero">
+        <form id="search-form" role="search">
+          <label class="search-field">
+            <svg><use href="/assets/icons.svg#i-search"></use></svg>
+            <input id="query" type="search" aria-label="搜索片名或粘贴视频链接" placeholder="搜片名，或粘贴视频链接" autocomplete="off" enterkeyhint="search" required>
+          </label>
+          <button type="submit" class="primary">搜索 <svg><use href="/assets/icons.svg#i-arrow"></use></svg></button>
+        </form>
+      </div>
+
+      <section id="results" class="home-section" aria-labelledby="result-heading" hidden>
+        <h2 id="result-heading">搜索结果</h2>
+        <p id="result-message" class="result-message" role="status"></p>
+        <div id="search-results" class="movie-grid"></div>
+      </section>
+
+      <section id="continue-section" class="continue-section" aria-label="继续观看" hidden>
+        <div id="continue-card"></div>
+      </section>
+
+      <section id="library" class="home-section" aria-labelledby="library-heading">
+        <div id="categories" class="category-bar" role="group" aria-label="影片分类"></div>
+        <div class="library-heading"><h2 id="library-heading">全部影片</h2><span id="library-provider">无损云片库</span></div>
+        <div id="library-status" class="result-message" role="status" hidden></div>
+        <div id="movie-grid" class="movie-grid"></div>
+        <button id="library-more" type="button" class="secondary" hidden>加载更多</button>
+      </section>
+    </section>
+  </main>
+</body>
+</html>
