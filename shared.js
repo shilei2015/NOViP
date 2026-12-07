@@ -1,5 +1,6 @@
 const byId = id => document.getElementById(id);
 const catalogById = new Map(catalog.map(show => [show.id, show]));
+const isGitHubPages = location.hostname.endsWith('.github.io');
 const historyKey = 'pianke.watch.v1';
 const favoritesKey = 'pianke.favorites.v1';
 const categories = {
@@ -66,7 +67,7 @@ function libraryUrl({ category, query } = {}) {
   const params = new URLSearchParams();
   if (category && category !== 'all' && Object.hasOwn(categories, category)) params.set('category', category);
   if (query) params.set('q', query);
-  return params.size ? `/?${params}` : '/';
+  return params.size ? `./?${params}` : './';
 }
 
 function watchRoute(id, { from, category, query } = {}) {
@@ -76,11 +77,15 @@ function watchRoute(id, { from, category, query } = {}) {
   if (category && category !== 'all') params.set('category', category);
   if (query) params.set('q', query);
   const hash = mediaTypeFromValue(id) ? `#${new URLSearchParams({ url: id })}` : '';
-  return `/watch.html${params.size ? `?${params}` : ''}${hash}`;
+  return `./watch.html${params.size ? `?${params}` : ''}${hash}`;
 }
 
 function searchKey(value) {
   return value.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
+}
+
+function iconHref(name) {
+  return `./assets/icons.svg#i-${name}`;
 }
 
 function icon(name) {
@@ -88,7 +93,7 @@ function icon(name) {
   const svg = document.createElementNS(namespace, 'svg');
   const use = document.createElementNS(namespace, 'use');
   svg.setAttribute('aria-hidden', 'true');
-  use.setAttribute('href', `/assets/icons.svg#i-${name}`);
+  use.setAttribute('href', iconHref(name));
   svg.append(use);
   return svg;
 }

@@ -23,6 +23,7 @@ let suppressClick = false;
 let embedInstance = 0;
 let embedGesture;
 let hls;
+let hlsScript;
 let episodeRange = 0;
 
 try { autoplay.checked = localStorage.getItem('pianke.autoplay') !== 'off'; } catch { /* Use the default. */ }
@@ -57,7 +58,7 @@ function renderPlayState() {
   byId('big-play').hidden = playing;
   playSurface.setAttribute('aria-label', playing ? '暂停' : '播放');
   togglePlayButton.setAttribute('aria-label', playing ? '暂停' : '播放');
-  togglePlayButton.querySelector('use').setAttribute('href', playing ? '/assets/icons.svg#i-pause' : '/assets/icons.svg#i-play');
+  togglePlayButton.querySelector('use').setAttribute('href', iconHref(playing ? 'pause' : 'play'));
 }
 
 function showPlayerMessage(message) {
@@ -236,7 +237,28 @@ function unloadPlayer() {
   }
 }
 
-function selectEpisode(show, source, index, { position = 0, play = false } = {}) {
+function loadHls() {
+  hlsScript ??= new Promise(resolve => {
+    const script = document.createElement('script');
+    if (isGitHubPages) {
+      script.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js';
+      script.integrity = 'sha384-z+tuLqMWl1/cPv7O+39RO0EURSNvorimpcCaMgeNwU+qFBx+AlUIl7jaAwg0cYil';
+      script.crossOrigin = 'anonymous';
+    } else {
+      script.src = './vendor/hls.js';
+    }
+    script.addEventListener('load', resolve, { once: true });
+    script.addEventListener('error', () => {
+      script.remove();
+      hlsScript = undefined;
+      resolve();
+    }, { once: true });
+    document.head.append(script);
+  });
+  return hlsScript;
+}
+
+async function selectEpisode(show, source, index, { position = 0, play = false } = {}) {
   saveProgress(true);
   const changedSource = active?.source !== source;
   unloadPlayer();
@@ -268,23 +290,27 @@ function selectEpisode(show, source, index, { position = 0, play = false } = {})
   video.poster = episode.poster || '';
   renderPlayState();
   video.autoplay = play;
-  if (mediaTypeFromValue(episode.url) === 'hls' && (window.Hls?.isSupported() || !video.canPlayType('application/vnd.apple.mpegurl'))) {
-    if (!window.Hls?.isSupported()) {
+  if (mediaTypeFromValue(episode.url) === 'hls') {
+    const request = active;
+    if (!window.Hls) await loadHls();
+    if (active !== request) return;
+    if (window.Hls?.isSupported()) {
+      hls = new window.Hls();
+      hls.on(window.Hls.Events.ERROR, (event, details) => {
+        if (active !== request || !details.fatal) return;
+        showPlayerMessage('当前片源暂时无法播放，可重试或切换片源。');
+      });
+      hls.loadSource(episode.url);
+      hls.attachMedia(video);
+      return;
+    }
+    if (!video.canPlayType('application/vnd.apple.mpegurl')) {
       showPlayerMessage('当前浏览器无法播放这条 HLS 线路。');
       return;
     }
-    const request = active;
-    hls = new window.Hls();
-    hls.on(window.Hls.Events.ERROR, (event, details) => {
-      if (active !== request || !details.fatal) return;
-      showPlayerMessage('当前片源暂时无法播放，可重试或切换片源。');
-    });
-    hls.loadSource(episode.url);
-    hls.attachMedia(video);
-  } else {
-    video.src = episode.url;
-    if (play) playVideo();
   }
+  video.src = episode.url;
+  if (play) playVideo();
 }
 
 function renderEpisodeOptions(show, source) {
@@ -410,10 +436,10 @@ async function openWatchPage() {
   const from = watchParams.get('from');
   const query = watchParams.get('q');
   if (from === 'recent') {
-    back.href = '/recent.html';
+    back.href = './recent.html';
     backLabel.textContent = '返回最近观看';
   } else if (from === 'favorites') {
-    back.href = '/favorites.html';
+    back.href = './favorites.html';
     backLabel.textContent = '返回我的收藏';
   } else {
     back.href = libraryUrl({ category: watchParams.get('category'), query });
@@ -424,6 +450,10 @@ async function openWatchPage() {
   let show = catalogById.get(id);
   const assetId = id?.match(/^ws-(\d{1,10})$/)?.[1];
   if (!show && assetId) {
+    if (isGitHubPages) {
+      status.textContent = '这部影片需要连接无损云片库。';
+      return;
+    }
     try {
       ({ show } = await fetchCatalog(`/api/show/${assetId}`));
     } catch {

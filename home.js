@@ -78,14 +78,20 @@ function renderCategories() {
 
 async function loadLibrary(append = false) {
   libraryRequest?.abort();
-  const request = new AbortController();
-  libraryRequest = request;
   if (!append) {
     libraryPage = 0;
     libraryGrid.replaceChildren(...catalog.filter(show => category === 'all' || show.category === category).map(playResult));
     renderCategories();
     byId('library-heading').textContent = category === 'all' ? '全部影片' : categories[category];
   }
+  if (isGitHubPages) {
+    byId('library-provider').textContent = '内置片库';
+    libraryStatus.textContent = libraryGrid.children.length ? '' : '暂无影片。';
+    libraryStatus.hidden = !libraryStatus.textContent;
+    return;
+  }
+  const request = new AbortController();
+  libraryRequest = request;
   const next = libraryPage + 1;
   libraryMore.disabled = true;
   libraryStatus.hidden = false;
@@ -157,16 +163,18 @@ async function search(query, { submit = false } = {}) {
   const matches = catalog.filter(show => [show.title, ...show.aliases].some(name => searchKey(name).includes(key)));
   heading.textContent = '搜索结果';
   searchResults.append(...matches.map(show => playResult(show, query)));
-  message.textContent = matches.length ? '' : `正在搜索「${query}」…`;
-  message.hidden = Boolean(matches.length);
   let unavailable = false;
-  try {
-    const data = await fetchCatalog(`/api/search?q=${encodeURIComponent(query)}`, request.signal);
-    if (request.signal.aborted) return;
-    searchResults.append(...data.shows.map(show => playResult(show, query)));
-  } catch {
-    if (request.signal.aborted) return;
-    unavailable = true;
+  if (!isGitHubPages) {
+    message.textContent = matches.length ? '' : `正在搜索「${query}」…`;
+    message.hidden = Boolean(matches.length);
+    try {
+      const data = await fetchCatalog(`/api/search?q=${encodeURIComponent(query)}`, request.signal);
+      if (request.signal.aborted) return;
+      searchResults.append(...data.shows.map(show => playResult(show, query)));
+    } catch {
+      if (request.signal.aborted) return;
+      unavailable = true;
+    }
   }
   if (searchResults.children.length) {
     message.hidden = true;
@@ -203,7 +211,7 @@ function renderContinue() {
 
 function openLegacyPage() {
   if (location.hash === '#recent') {
-    location.replace('/recent.html');
+    location.replace('./recent.html');
     return true;
   }
   const id = location.hash.match(/^#watch-(.+)$/)?.[1];
