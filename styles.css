@@ -30,8 +30,7 @@ h2 { font-size: 19px; line-height: 1.35; }
 .topbar { border-bottom: 1px solid var(--stroke); }
 .topbar-inner { min-height: 72px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .wordmark { display: inline-flex; align-items: center; gap: 9px; font-size: 21px; font-weight: 720; white-space: nowrap; }
-.brand-mark { display: grid; width: 31px; height: 31px; place-content: center; border-radius: 9px; background: var(--accent); color: var(--accent-ink); }
-.brand-mark svg { width: 19px; height: 19px; }
+.brand-mark { display: block; flex: none; }
 nav { display: flex; gap: 7px; }
 nav a { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border-radius: 10px; white-space: nowrap; font-size: 14px; color: var(--muted); }
 nav a svg { width: 17px; height: 17px; }

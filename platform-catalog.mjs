@@ -84,6 +84,25 @@ function episodeList(site) {
   });
 }
 
+function bilibiliEpisodeId(episode) {
+  return episode.url.match(/^https:\/\/(?:www|m)\.bilibili\.com\/bangumi\/play\/ep(\d+)\/?(?:[?#]|$)/)?.[1];
+}
+
+function bilibiliEpisodeTitles(id) {
+  return cached(requests, 'bilibili-titles:' + id, async () => {
+    const url = new URL('https://api.bilibili.com/pgc/view/web/season');
+    url.searchParams.set('ep_id', id);
+    const response = await fetch(url, {
+      headers: { Referer: 'https://www.bilibili.com/', 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(1500),
+    });
+    if (!response.ok) throw new Error('Bilibili episode titles unavailable');
+    const { code, result } = await response.json();
+    if (code !== 0 || !Array.isArray(result?.episodes)) throw new Error('Invalid Bilibili season response');
+    return new Map(result.episodes.map(episode => [String(episode.id), plainText(episode.long_title)]));
+  });
+}
+
 function sourceOptions(site, episodes) {
   if (!episodes.length) return [];
   const provider = providers.find(item => item.hosts.includes(new URL(episodes[0].url).hostname));
@@ -230,6 +249,9 @@ async function loadEpisodes(id, site, pageNum, scene = 3) {
 
 async function completeEpisodes(show) {
   if (!show.platformSites) return show;
+  const bilibiliSource = show.sources.find(source => source.id === 'bilibili-aibox');
+  const bilibiliId = bilibiliSource?.episodes.map(bilibiliEpisodeId).find(Boolean);
+  const bilibiliTitles = bilibiliId && bilibiliEpisodeTitles(bilibiliId).catch(() => null);
   const sources = [];
   let incomplete = false;
   for (const site of show.platformSites) {
@@ -256,7 +278,14 @@ async function completeEpisodes(show) {
       }
       if (!added) break;
     }
-    const ordered = [...episodes.values()].sort((a, b) => a.number - b.number);
+    let ordered = [...episodes.values()].sort((a, b) => a.number - b.number);
+    if (existing === bilibiliSource && bilibiliTitles) {
+      const titles = await bilibiliTitles;
+      if (titles) ordered = ordered.map(episode => {
+        const subtitle = titles.get(bilibiliEpisodeId(episode));
+        return subtitle ? { ...episode, subtitle } : episode;
+      });
+    }
     sources.push(...sourceOptions({ enName: site.id }, ordered));
     if (ordered.length < site.total) incomplete = true;
   }

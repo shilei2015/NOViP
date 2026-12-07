@@ -14,6 +14,7 @@ const retrySource = byId('retry-source');
 const watchSource = byId('watch-source');
 const moreEpisodes = byId('more-episodes');
 const tencentOrigin = 'https://v.qq.com';
+const aiboxResolverUrl = 'https://aibox.eu.org/';
 const sourceOptions = byId('source-options');
 const episodeRanges = byId('episode-ranges');
 const episodesPerRange = 24;
@@ -86,6 +87,12 @@ function episodeNumber(episode) {
   return Number(episode.title?.match(/^(?:第\s*)?(\d+)\s*(?:集|\s|$)/)?.[1]) || episode.number;
 }
 
+function episodeDisplayTitle(episode) {
+  if (episode.subtitle) return `${episode.number} · ${episode.subtitle}`;
+  if (/^\d+$/.test(episode.title) && Number(episode.title) === episode.number) return `第 ${episode.number} 集`;
+  return episode.title;
+}
+
 function saveProgress(force = false) {
   if (!active?.started) return;
   const position = active.frame ? active.position : video.ended ? 0 : video.currentTime;
@@ -94,7 +101,7 @@ function saveProgress(force = false) {
   const { show, source, index } = active;
   const episode = source.episodes[index];
   const record = {
-    id: show.id, source: source.id, episode: index, episodeTitle: episode.title,
+    id: show.id, source: source.id, episode: index, episodeTitle: episodeDisplayTitle(episode),
     episodeUrl: episodePageUrl(show, episode),
     position, title: show.title, poster: show.poster || '', lookupQuery: show.lookupQuery,
     grouped: show.grouped,
@@ -210,7 +217,7 @@ function startEmbedPolling() {
 
 function mountEmbed(show, episode, position) {
   const frame = document.createElement('iframe');
-  frame.title = `${show.title} · ${episode.title}`;
+  frame.title = `${show.title} · ${episodeDisplayTitle(episode)}`;
   frame.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
   frame.allowFullscreen = true;
   const url = new URL('/txp/iframe/player.html', tencentOrigin);
@@ -231,7 +238,7 @@ function mountEmbed(show, episode, position) {
 
 function mountResolver(show, episode) {
   const frame = document.createElement('iframe');
-  frame.title = `${show.title} · ${episode.title} · ${active.source.name}`;
+  frame.title = `${show.title} · ${episodeDisplayTitle(episode)} · ${active.source.name}`;
   frame.allow = 'autoplay; fullscreen; encrypted-media; picture-in-picture';
   frame.allowFullscreen = true;
   frame.sandbox = 'allow-scripts allow-same-origin allow-presentation';
@@ -244,7 +251,7 @@ function mountResolver(show, episode) {
   embedPlayer.replaceChildren(frame);
   frame.addEventListener('load', () => {
     if (active?.frame !== frame) return;
-    if (active.source.url === 'https://aibox.eu.org/') {
+    if (active.source.url === aiboxResolverUrl) {
       clearInterval(embedStatusTimer);
       requestResolverStatus();
       embedStatusTimer = setInterval(requestResolverStatus, 1500);
@@ -263,7 +270,7 @@ retrySource.addEventListener('click', () => {
 window.addEventListener('message', event => {
   const frame = active?.frame;
   if (!frame || event.source !== frame.contentWindow || event.origin !== new URL(frame.src).origin) return;
-  if (active.source.url === 'https://aibox.eu.org/') {
+  if (active.source.url === aiboxResolverUrl) {
     receiveResolverStatus(event.data);
     return;
   }
@@ -408,7 +415,7 @@ async function selectEpisode(show, source, index, { position = 0, play = false, 
   const resolverNext = index === previous?.index + 1 && previous.resolverHasNext;
   const reuse = !reload && !changedSource && previous?.frame &&
     (source.kind === 'tencent' && previous.embedReady ||
-      source.url === 'https://aibox.eu.org/' && previous.resolverReady && (resolverToken || resolverNext));
+      source.url === aiboxResolverUrl && previous.resolverReady && (resolverToken || resolverNext));
   if (reuse) {
     restoreSpeed();
     cancelSurfaceGesture();
@@ -419,25 +426,33 @@ async function selectEpisode(show, source, index, { position = 0, play = false, 
     lastTap = null;
   } else unloadPlayer();
   const episode = source.episodes[index];
+  const title = episodeDisplayTitle(episode);
   active = { show, source, index, position, resumePosition: position, started: false, lastSaved: 0, shouldPlay: play, requestId: `play-${++playbackRequest}` };
   if (reuse) {
     Object.assign(active, {
       frame: previous.frame, instance: previous.instance, embedReady: previous.embedReady,
       resolverReady: previous.resolverReady, resolverTokens: previous.resolverTokens,
     });
-    active.frame.title = `${show.title} · ${episode.title}`;
+    active.frame.title = `${show.title} · ${title}`;
   }
   player.dataset.platformControls = 'false';
   byId('return-controls').hidden = true;
   byId('watch-source-label').textContent = source.name;
   showPlayerMessage('');
   const native = source.kind === 'native';
-  player.dataset.embedded = String(source.kind === 'resolver');
-  byId('gesture-help').textContent = source.kind === 'resolver'
-    ? '当前片源的播放、倍速与自动连播使用画面内控件。'
-    : '双击播放 / 暂停 · 横向拖动调整进度 · 长按 3 倍速';
-  byId('player-title').textContent = `${show.title} · ${episode.title}`;
-  setLoading(true, `正在加载 ${episode.title}…`);
+  const embedded = source.kind === 'resolver';
+  const manualEpisodes = embedded && source.url !== aiboxResolverUrl && source.episodes.length > 1;
+  player.dataset.embedded = String(embedded);
+  byId('next-episode-label').hidden = !manualEpisodes;
+  let playbackHelp = embedded ? '播放和倍速请使用画面内控件。' : '双击播放 / 暂停 · 横向拖动调整进度 · 长按 3 倍速';
+  if (manualEpisodes) {
+    playbackHelp = '当前片源需要手动点击「下一集」。';
+    const autoplaySource = sourcesFor(show).find(item => item.kind === 'native' && item.episodes.length > 1);
+    if (autoplaySource) playbackHelp += `如需自动连播，可切换到「${autoplaySource.name}」。`;
+  }
+  byId('gesture-help').textContent = playbackHelp;
+  byId('player-title').textContent = `${show.title} · ${title}`;
+  setLoading(true, `正在加载 ${title}…`);
   byId('native-player').hidden = !native;
   video.playbackRate = playbackRate;
   const controllable = native || source.kind === 'tencent';
@@ -551,7 +566,8 @@ function renderEpisodeOptions(show, source) {
     }
     const text = document.createElement('span');
     const prefix = episode.number || position + 1;
-    text.textContent = /^第\s*\d+\s*集$/.test(episode.title) ? episode.title : `${prefix} · ${episode.title}`;
+    const title = episodeDisplayTitle(episode);
+    text.textContent = episode.subtitle || /^第\s*\d+\s*集$/.test(title) ? title : `${prefix} · ${title}`;
     button.append(text);
     button.addEventListener('click', () => {
       if (active?.index !== position || source.kind === 'resolver' || video.error) selectEpisode(show, source, position, { play: true });
@@ -1068,7 +1084,7 @@ progress.addEventListener('pointercancel', () => {
 // The resolver's public host protocol exposes status, seek, episodes and panels.
 // Playback and speed stay with its own UI until it exposes those commands.
 function requestResolverStatus() {
-  if (active?.source.url !== 'https://aibox.eu.org/' || document.hidden) return;
+  if (active?.source.url !== aiboxResolverUrl || document.hidden) return;
   active.frame.contentWindow?.postMessage({ source: 'yingji-host', version: 1, type: 'playerstatusrequest' }, new URL(active.frame.src).origin);
 }
 
@@ -1108,7 +1124,9 @@ function receiveResolverStatus(data) {
       episodeRange = Math.floor(index / episodesPerRange);
       renderEpisodeOptions(active.show, active.source);
       updateEpisodeSelection();
-      byId('player-title').textContent = `${active.show.title} · ${active.source.episodes[index].title}`;
+      const title = episodeDisplayTitle(active.source.episodes[index]);
+      byId('player-title').textContent = `${active.show.title} · ${title}`;
+      active.frame.title = `${active.show.title} · ${title} · ${active.source.name}`;
     }
   } else return;
   if ('has_next_episode' in data) active.resolverHasNext = data.has_next_episode === true;
