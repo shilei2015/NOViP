@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import serve from 'serve-handler';
 import { searchPlatforms, platformShow, resolvePlatform } from './platform-catalog.mjs';
+import { mergeShows, searchResults } from './search-results.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const detailUrl = 'https://api.wsyzy.net/api.php/provide/vod/';
@@ -58,6 +59,7 @@ function normalize(row) {
     id: `ws-${row.vod_id}`,
     title: row.vod_name.replaceAll('$', ' / '),
     label: row.type_name || '无损云',
+    platforms: ['无损云'],
     year: row.vod_year || '',
     note: row.vod_remarks || '',
     poster: /^https?:\/\//i.test(row.vod_pic) ? row.vod_pic : '',
@@ -87,6 +89,43 @@ async function searchLibrary(query) {
   return data.list.map(normalize).filter(Boolean);
 }
 
+async function searchCatalog(query) {
+  const results = await Promise.allSettled([searchLibrary(query), searchPlatforms(query)]);
+  if (results.every(result => result.status === 'rejected')) throw new Error('Search unavailable');
+  const names = ['云片库', '平台搜索'];
+  return {
+    shows: searchResults(results.flatMap(result => result.status === 'fulfilled' ? result.value : []), query),
+    unavailable: names.filter((name, index) => results[index].status === 'rejected'),
+  };
+}
+
+async function loadShow(id, query) {
+  if (id.startsWith('platform-')) return platformShow(id, query);
+  const data = await upstream(detailUrl, { ac: 'detail', ids: id.slice(3) });
+  return data.list.map(normalize).find(show => show?.id === id);
+}
+
+async function searchShow(id, query) {
+  if (!query) return loadShow(id, query);
+  let group;
+  try {
+    const data = await searchCatalog(query);
+    group = data.shows.find(show => show.id === id || show.members?.some(member => member.id === id));
+  } catch { /* The requested source can still load when another search provider fails. */ }
+  if (!group?.members) {
+    const show = await loadShow(id, group?.lookupQuery || query);
+    return show && { ...show, grouped: true, lookupQuery: query };
+  }
+  const results = await Promise.allSettled(group.members.map(member => loadShow(member.id, member.lookupQuery)));
+  const available = results.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : []);
+  if (!available.length) throw new Error('Search sources unavailable');
+  return {
+    ...mergeShows(available, query), id, members: group.members, grouped: true,
+    sourceWarning: results.some(result => result.status === 'rejected' || !result.value)
+      ? '部分片源暂时无法加载，已显示可用来源。' : '',
+  };
+}
+
 function reply(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(data));
@@ -109,17 +148,13 @@ createServer(async (req, res) => {
     if (path === '/api/search') {
       const wd = (url.searchParams.get('q') || '').trim().slice(0, 100);
       if (!wd) return reply(res, 200, { shows: [] });
-      const results = await Promise.allSettled([searchLibrary(wd), searchPlatforms(wd)]);
-      if (results.every(result => result.status === 'rejected')) throw new Error('Search unavailable');
-      const names = ['云片库', '平台搜索'];
-      const shows = results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
-      const titleKey = title => title.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
-      const queryKey = titleKey(wd);
-      shows.sort((a, b) => Number(titleKey(b.title) === queryKey) - Number(titleKey(a.title) === queryKey));
-      return reply(res, 200, {
-        shows,
-        unavailable: names.filter((name, index) => results[index].status === 'rejected'),
-      });
+      return reply(res, 200, await searchCatalog(wd));
+    }
+    const searchId = path.match(/^\/api\/search\/show\/(ws-\d{1,10}|platform-[a-zA-Z0-9]{1,40})$/)?.[1];
+    if (searchId) {
+      const query = (url.searchParams.get('q') || '').trim().slice(0, 100);
+      const show = await searchShow(searchId, query);
+      return show ? reply(res, 200, { show }) : reply(res, 404, { error: '找不到这部影片。' });
     }
     const platformId = path.match(/^\/api\/platform\/show\/(platform-[a-zA-Z0-9]{1,40})$/)?.[1];
     if (platformId) {

@@ -84,13 +84,14 @@ function searchUrl(query = '') {
   return `./search.html${params.size ? `?${params}` : ''}`;
 }
 
-function watchRoute(id, { from, category, query, lookupQuery } = {}) {
+function watchRoute(id, { from, category, query, lookupQuery, grouped } = {}) {
   const params = new URLSearchParams();
   if (catalogId(id) || id === 'direct') params.set('id', id);
   if (from) params.set('from', from);
   if (category && category !== 'all') params.set('category', category);
   if (query) params.set('q', query);
   if (lookupQuery) params.set('lookup', lookupQuery);
+  if (grouped) params.set('grouped', '1');
   const hash = mediaTypeFromValue(id) || platformUrl(id) ? `#${new URLSearchParams({ url: id })}` : '';
   return `./watch.html${params.size ? `?${params}` : ''}${hash}`;
 }
@@ -100,7 +101,7 @@ function searchKey(value) {
 }
 
 function iconHref(name) {
-  return `./assets/icons.svg?v=20261207.9#i-${name}`;
+  return `./assets/icons.svg?v=20261207.10#i-${name}`;
 }
 
 function icon(name) {
@@ -151,7 +152,7 @@ function displayTime(seconds) {
 function playResult(show, { from, category, query } = {}) {
   const result = document.createElement('a');
   result.className = 'movie-card';
-  result.href = watchRoute(show.id, { from, category, query, lookupQuery: show.lookupQuery });
+  result.href = watchRoute(show.id, { from, category, query, lookupQuery: show.lookupQuery, grouped: show.members?.length > 1 });
   const art = document.createElement('span');
   art.className = 'movie-art';
   if (show.poster) {
@@ -168,7 +169,14 @@ function playResult(show, { from, category, query } = {}) {
   action.append(icon('play'));
   art.append(action);
   const subtitle = [show.note || show.label, show.year].filter(Boolean).join(' · ');
-  result.append(art, linkText(show.title, subtitle));
+  const text = linkText(show.title, subtitle);
+  if (from === 'search' && show.platforms?.length) {
+    const platforms = document.createElement('span');
+    platforms.className = 'result-platforms';
+    platforms.textContent = show.platforms.join(' / ');
+    text.append(platforms);
+  }
+  result.append(art, text);
   return result;
 }
 
@@ -176,7 +184,7 @@ function recordCard(record, { isContinue = false, favorite = false, from, catego
   const known = catalogById.get(record.id) || (mediaTypeFromValue(record.id) && makeDirectShow(new URL(record.id)));
   const item = document.createElement('a');
   item.className = 'history-item';
-  item.href = watchRoute(record.id, { from, category, lookupQuery: record.lookupQuery });
+  item.href = watchRoute(record.id, { from, category, lookupQuery: record.lookupQuery, grouped: record.grouped });
   const sources = known && sourcesFor(known);
   const source = sources && (sources.find(source => source.id === record.source) || sources[0]);
   const episode = source?.episodes[record.episode];

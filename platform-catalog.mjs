@@ -161,6 +161,7 @@ async function iqiyiShow(url) {
   })).sort((a, b) => a.number - b.number);
   return {
     id: url.href, title, label: '爱奇艺', lookupQuery: title,
+    platforms: ['爱奇艺'],
     poster: String(video.albumImageUrl || video.imageUrl || '').replace(/^http:/, 'https:'),
     note: isSeries ? `${episodes.length} 集` : '',
     initialEpisodeUrl: currentUrl.href,
@@ -184,6 +185,7 @@ function normalize(item) {
   return {
     id: 'platform-' + item.doc.id, title, lookupQuery: title,
     label: [...new Set(names)].filter(Boolean).join(' / '),
+    platforms: [...new Set(names)].filter(Boolean), type: plainText(video.typeName),
     poster: /^https?:\/\//.test(video.imgUrl) ? video.imgUrl : '', year: video.year || '',
     note: total > 1 ? total + ' 集' : video.typeName || '', coverId, sources,
     platformSites: sites.map(site => ({
@@ -307,6 +309,7 @@ export async function resolvePlatform(value, query) {
       if (!episodes.length) throw new Error('Empty platform cover');
       const show = {
         id: 'platform-' + coverId, title, lookupQuery: title, label: '腾讯视频', coverId,
+        platforms: ['腾讯视频'],
         poster: cover.pic || '', note: episodes.length + ' 集',
         sources: sourceOptions({ enName: 'qq' }, episodes), episodesIncomplete: false,
       };
@@ -318,6 +321,7 @@ export async function resolvePlatform(value, query) {
   const episodes = [{ title: '正片', url: url.href }];
   return {
     id: url.href, title: provider.name, label: provider.name, coverId,
+    platforms: [provider.name],
     poster: '', sources: sourceOptions({ enName: provider.id }, episodes),
     episodesIncomplete: true,
   };

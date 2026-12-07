@@ -82,6 +82,10 @@ function episodeUrlKey(value) {
   return value;
 }
 
+function episodeNumber(episode) {
+  return Number(episode.title?.match(/^(?:第\s*)?(\d+)\s*(?:集|\s|$)/)?.[1]) || episode.number;
+}
+
 function saveProgress(force = false) {
   if (!active?.started) return;
   const position = active.frame ? active.position : video.ended ? 0 : video.currentTime;
@@ -93,6 +97,7 @@ function saveProgress(force = false) {
     id: show.id, source: source.id, episode: index, episodeTitle: episode.title,
     episodeUrl: episodePageUrl(show, episode),
     position, title: show.title, poster: show.poster || '', lookupQuery: show.lookupQuery,
+    grouped: show.grouped,
   };
   const watchHistory = [record, ...readHistory().filter(item => item.id !== record.id)].slice(0, 20);
   writeStorage(historyKey, JSON.stringify(watchHistory));
@@ -583,12 +588,15 @@ function updateEpisodeSelection() {
 function switchSource(show, source) {
   if (!active || active.source.id === source.id) return;
   const current = active.source.episodes[active.index];
-  const matching = source.episodes.findIndex(episode => current.vid ? episode.vid === current.vid : searchKey(episode.title) === searchKey(current.title));
-  if (matching < 0 && (current.vid || active.index >= source.episodes.length)) {
+  let matching = source.episodes.findIndex(episode => episodeUrlKey(episodePageUrl(show, episode)) === episodeUrlKey(episodePageUrl(show, current)) || searchKey(episode.title) === searchKey(current.title));
+  const number = episodeNumber(current);
+  if (matching < 0 && number) matching = source.episodes.findIndex(episode => episodeNumber(episode) === number);
+  if (matching < 0 && active.source.episodes.length === 1 && source.episodes.length === 1) matching = 0;
+  if (matching < 0) {
     showPlayerMessage('这条片源没有当前集，请选择其他片源。');
     return;
   }
-  const index = matching >= 0 ? matching : active.index;
+  const index = matching;
   const position = active.frame ? active.position : video.currentTime;
   selectEpisode(show, source, index, { position, play: true });
 }
@@ -601,10 +609,10 @@ function renderFavorite() {
 
 favoriteToggle.addEventListener('click', () => {
   if (!active) return;
-  const { id, title, label, poster, lookupQuery } = active.show;
+  const { id, title, label, poster, lookupQuery, grouped } = active.show;
   const saved = !readRecords(favoritesKey).some(item => item.id === id);
   const status = byId('favorite-status');
-  status.hidden = setFavorite({ id, title, label, poster, lookupQuery }, saved);
+  status.hidden = setFavorite({ id, title, label, poster, lookupQuery, grouped }, saved);
   renderFavorite();
 });
 window.addEventListener('pageshow', renderFavorite);
@@ -613,15 +621,22 @@ window.addEventListener('storage', event => {
 });
 
 function showWatch(show) {
-  const record = readHistory().find(item => item.id === show.id);
+  const record = readHistory().find(item => item.id === show.id || show.members?.some(member => member.id === item.id));
+  const saved = readRecords(favoritesKey).find(item => item.id === show.id || show.members?.some(member => member.id === item.id));
+  show = { ...show, id: record?.id || saved?.id || show.id };
   const sources = sourcesFor(show);
-  const source = sources.find(item => item.id === record?.source || item.id === 'qq-' + record?.source) || sources[0];
+  const source = sources.find(item => item.id === record?.source || item.id === 'qq-' + record?.source ||
+    item.ownerId === record?.id && (item.originalId === record?.source || item.originalId === 'qq-' + record?.source)) || sources[0];
   const requestedIndex = source.episodes.findIndex(episode => episodeUrlKey(episodePageUrl(show, episode)) === episodeUrlKey(show.initialEpisodeUrl));
   let index = -1;
   if (record?.episodeUrl) {
     index = source.episodes.findIndex(episode => episodeUrlKey(episodePageUrl(show, episode)) === episodeUrlKey(record.episodeUrl));
   } else if (Number.isInteger(record?.episode) && source.episodes[record.episode]) {
     index = record.episode;
+  }
+  if (index < 0 && record) {
+    const number = episodeNumber({ title: record.episodeTitle, number: record.episode + 1 });
+    index = source.episodes.findIndex(episode => episodeNumber(episode) === number);
   }
   // Older pasted links saved their only entry as “正片”, even for a later episode.
   if (index < 0 || record?.episodeTitle === '正片' && requestedIndex >= 0) index = Math.max(0, requestedIndex);
@@ -663,7 +678,17 @@ async function openWatchPage() {
   const status = byId('watch-status');
   const id = watchParams.get('id');
   let show = catalogById.get(id);
-  if (show?.coverId) {
+  const record = [...readHistory(), ...readRecords(favoritesKey)].find(item => item.id === id);
+  if (!show && (watchParams.get('grouped') === '1' || record?.grouped) && catalogId(id)) {
+    const lookupQuery = watchParams.get('lookup') || record?.lookupQuery || query || record?.title || '';
+    try {
+      ({ show } = await fetchCatalog(`/api/search/show/${id}?${new URLSearchParams({ q: lookupQuery })}`));
+    } catch {
+      status.textContent = '暂时无法读取影片片源，可返回搜索结果重试。';
+      return;
+    }
+  }
+  if (catalogById.has(id) && show?.coverId) {
     try {
       const { show: resolved } = await fetchCatalog(`/api/platform/resolve?${new URLSearchParams({ url: `${tencentOrigin}/x/cover/${show.coverId}.html` })}`);
       show = { ...resolved, id: show.id };
@@ -710,7 +735,8 @@ async function openWatchPage() {
     status.textContent = '找不到要播放的影片。';
     return;
   }
-  status.hidden = true;
+  status.textContent = show.sourceWarning || '';
+  status.hidden = !show.sourceWarning;
   byId('watch-view').hidden = false;
   showWatch(show);
 }
