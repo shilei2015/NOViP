@@ -6,6 +6,7 @@ import serve from 'serve-handler';
 const root = fileURLToPath(new URL('.', import.meta.url));
 const detailUrl = 'https://api.wsyzy.net/api.php/provide/vod/';
 const suggestUrl = 'https://wsyzy.cc/index.php/ajax/suggest';
+const pagesOrigin = process.env.PAGES_ORIGIN || 'https://shilei2015.github.io';
 const categories = {
   all: [6, 13, 25, 29, 69, 20],
   movies: [6, 7, 11],
@@ -87,6 +88,10 @@ createServer(async (req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return reply(res, 405, { error: '只支持 GET 和 HEAD。' });
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
+  if (path.startsWith('/api/')) {
+    res.setHeader('Vary', 'Origin');
+    if (req.headers.origin === pagesOrigin) res.setHeader('Access-Control-Allow-Origin', pagesOrigin);
+  }
   try {
     if (path === '/api/library') {
       const page = Math.min(500, Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1));
