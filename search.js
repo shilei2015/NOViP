@@ -6,6 +6,7 @@ const platforms = [
   { key: 'iqiyi', name: '爱奇艺', icon: '爱', domain: 'iqiyi.com', search: 'https://www.iqiyi.com/so/q_' },
   { key: 'youku', name: '优酷', icon: '优', domain: 'youku.com', search: 'https://so.youku.com/search_video/q_' },
   { key: 'bilibili', name: '哔哩哔哩', icon: '哔', domain: 'bilibili.com', search: 'https://search.bilibili.com/all?keyword=' },
+  { key: 'mgtv', name: '芒果 TV', icon: '芒', domain: 'mgtv.com', search: 'https://so.mgtv.com/so?k=' },
 ];
 let searchRequest;
 

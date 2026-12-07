@@ -6,7 +6,7 @@ const providers = [
   { id: 'qiyi', name: '爱奇艺', hosts: ['www.iqiyi.com', 'm.iqiyi.com'] },
   { id: 'youku', name: '优酷', hosts: ['v.youku.com', 'm.youku.com'] },
   { id: 'bilibili', name: '哔哩哔哩', hosts: ['www.bilibili.com', 'm.bilibili.com'] },
-  { id: 'mgtv', name: '芒果 TV', hosts: ['www.mgtv.com'] },
+  { id: 'mgtv', name: '芒果 TV', hosts: ['www.mgtv.com', 'm.mgtv.com'] },
   { id: 'letv', name: '乐视视频', hosts: ['www.le.com'] },
   { id: 'sohu', name: '搜狐视频', hosts: ['tv.sohu.com'] },
 ];
@@ -110,16 +110,17 @@ function normalize(item) {
   const episodeUrl = sources[0].episodes[0].url;
   const coverId = new URL(episodeUrl).pathname.match(/\/x\/cover\/([a-zA-Z0-9]+)(?:\/|\.html)/)?.[1];
   const total = Math.max(...sites.map(site => Number(site.totalEpisode) || 0));
-  const names = sites.map(site => {
-    const provider = providers.find(provider => provider.id === site.enName);
-    return provider?.name || plainText(site.showName);
-  });
+  const names = sources.map(source => providers.find(provider =>
+    provider.hosts.includes(new URL(source.episodes[0].url).hostname))?.name);
   return {
     id: 'platform-' + item.doc.id, title, lookupQuery: title,
     label: [...new Set(names)].filter(Boolean).join(' / '),
     poster: /^https?:\/\//.test(video.imgUrl) ? video.imgUrl : '', year: video.year || '',
     note: total > 1 ? total + ' 集' : video.typeName || '', coverId, sources,
-    platformSites: sites.map(site => ({ id: site.enName, total: Number(site.totalEpisode) || 0 })),
+    platformSites: sites.map(site => ({
+      id: site.enName, total: Number(site.totalEpisode) || 0,
+      sourceId: sourceOptions(site, episodeList(site))[0]?.id,
+    })),
   };
 }
 
@@ -153,7 +154,7 @@ async function completeEpisodes(show) {
   const sources = [];
   let incomplete = false;
   for (const site of show.platformSites) {
-    const existing = show.sources.find(source => source.id === site.id + '-aibox' || (site.id === 'qq' && source.kind === 'tencent'));
+    const existing = show.sources.find(source => source.id === site.sourceId);
     if (!existing) continue;
     const episodes = new Map(existing.episodes.map(episode => [episode.url, episode]));
     if (episodes.size < site.total) {

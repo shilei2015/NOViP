@@ -35,7 +35,7 @@ function platformUrl(value) {
   const url = typeof value === 'string' ? webUrl(value) : null;
   if (!url || url.port) return null;
   const hosts = ['v.qq.com', 'm.v.qq.com', 'www.iqiyi.com', 'm.iqiyi.com', 'v.youku.com', 'm.youku.com',
-    'www.bilibili.com', 'm.bilibili.com', 'www.mgtv.com', 'www.le.com', 'tv.sohu.com'];
+    'www.bilibili.com', 'm.bilibili.com', 'www.mgtv.com', 'm.mgtv.com', 'www.le.com', 'tv.sohu.com'];
   return hosts.includes(url.hostname) && url.pathname !== '/' ? url : null;
 }
 
@@ -100,7 +100,7 @@ function searchKey(value) {
 }
 
 function iconHref(name) {
-  return `./assets/icons.svg?v=20261207.6#i-${name}`;
+  return `./assets/icons.svg?v=20261207.7#i-${name}`;
 }
 
 function icon(name) {
