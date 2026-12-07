@@ -460,10 +460,6 @@ async function openWatchPage() {
   let show = catalogById.get(id);
   const assetId = id?.match(/^ws-(\d{1,10})$/)?.[1];
   if (!show && assetId) {
-    if (isGitHubPages) {
-      status.textContent = '这部影片需要连接无损云片库。';
-      return;
-    }
     try {
       ({ show } = await fetchCatalog(`/api/show/${assetId}`));
     } catch {

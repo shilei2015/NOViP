@@ -1,6 +1,7 @@
 const byId = id => document.getElementById(id);
 const catalogById = new Map(catalog.map(show => [show.id, show]));
 const isGitHubPages = location.hostname.endsWith('.github.io');
+const catalogOrigin = isGitHubPages ? 'https://novip-web.onrender.com' : location.origin;
 const historyKey = 'pianke.watch.v1';
 const favoritesKey = 'pianke.favorites.v1';
 const categories = {
@@ -117,7 +118,7 @@ function makeDirectShow(url) {
 }
 
 async function fetchCatalog(path, signal) {
-  const response = await fetch(path, { signal });
+  const response = await fetch(new URL(path, catalogOrigin), { signal });
   if (!response.ok) throw new Error('Catalog unavailable');
   return response.json();
 }
