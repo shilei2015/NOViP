@@ -116,7 +116,7 @@ body.player-expanded { overflow: hidden; }
 /* Artplayer handles media state and buffering. The shared layer owns input. */
 #native-player .art-bottom, #native-player .art-mask, #native-player .art-state,
 #native-player .art-notice, #native-player .art-contextmenus, #native-player .art-settings,
-#native-player .art-info { display: none !important; }
+#native-player .art-info, #native-player .art-loading { display: none !important; }
 #native-player .art-video-player { --art-theme: var(--accent); pointer-events: none; }
 .embed-player iframe { display: block; width: 100%; height: 100%; border: 0; }
 .more-episodes { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; margin: 4px 0 -7px; color: var(--muted); font-size: 13px; }
@@ -125,6 +125,12 @@ body.player-expanded { overflow: hidden; }
 .play-surface { position: absolute; inset: 0; z-index: 2; background: transparent; user-select: none; -webkit-touch-callout: none; touch-action: pan-y; }
 .big-play { position: absolute; top: 50%; left: 50%; z-index: 3; transform: translate(-50%, -50%); width: clamp(49px, 8vw, 68px); aspect-ratio: 1; display: grid; place-items: center; border: 1px solid #ffffff30; border-radius: 50%; background: #11251ec9; color: white; }
 .big-play svg { width: 29px; height: 29px; }
+.player-loading { position: absolute; inset: 0; z-index: 4; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #070d12eb; color: #e2e8e5; font-size: 13px; pointer-events: none; }
+.player[data-loading="true"] .big-play { display: none; }
+.loading-spinner { width: 30px; height: 30px; border: 3px solid #ffffff24; border-top-color: var(--accent); border-radius: 50%; animation: player-spin .8s linear infinite; }
+@keyframes player-spin { to { transform: rotate(360deg); } }
+.return-controls { position: absolute; top: 10px; left: 10px; z-index: 6; min-height: 36px; border: 1px solid #ffffff40; border-radius: 8px; background: #10191ce6; font-size: 12px; }
+.player[data-platform-controls="true"] .play-surface, .player[data-platform-controls="true"] .big-play, .player[data-platform-controls="true"] .player-top, .player[data-platform-controls="true"] .player-controls { display: none; }
 .player-top { position: absolute; inset: 0 0 auto; z-index: 3; padding: 14px max(14px, env(safe-area-inset-right)) 30px max(14px, env(safe-area-inset-left)); background: linear-gradient(#000c, transparent); pointer-events: none; transition: opacity .18s; }
 #player-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 650; text-shadow: 0 1px 3px #000; }
 .seek-preview, .speed-indicator { display: flex; align-items: center; gap: 5px; position: absolute; z-index: 4; padding: 9px 13px; color: white; background: #0c1715eb; border-radius: 9px; font-size: 14px; font-variant-numeric: tabular-nums; pointer-events: none; }
@@ -150,6 +156,10 @@ body.player-expanded { overflow: hidden; }
 .rate-panel { right: 9px; bottom: 76px; display: flex; flex-wrap: wrap; gap: 4px; max-width: calc(100% - 18px); padding: 6px; }
 .rate-panel button { min-width: 45px; min-height: 40px; padding: 0 7px; border: 0; border-radius: 6px; background: transparent; }
 .rate-panel button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.quality-panel { right: 9px; bottom: 76px; max-width: calc(100% - 18px); max-height: calc(100% - 90px); overflow: auto; padding: 6px; }
+.quality-panel button { display: block; min-width: 130px; width: 100%; min-height: 40px; padding: 0 12px; border: 0; border-radius: 6px; text-align: left; background: transparent; }
+.quality-panel button[aria-pressed="true"] { color: var(--accent); background: #233b35; }
+.quality-panel p { margin: 6px 10px; max-width: 240px; color: var(--muted); font-size: 12px; }
 .player-episodes { inset: 8px 8px 8px auto; width: min(390px, calc(100% - 16px)); display: flex; flex-direction: column; }
 .popup-heading { display: flex; align-items: center; justify-content: space-between; padding: 0 12px; min-height: 44px; flex: none; border-bottom: 1px solid var(--stroke); }
 .popup-heading h2 { font-size: 16px; }
@@ -172,6 +182,7 @@ body.player-expanded { overflow: hidden; }
 }
 @media (prefers-reduced-motion: reduce) {
   .player-controls, .player-top { transition: none; }
+  .loading-spinner { animation-duration: 1.8s; }
 }
 .episode-panel { padding: 14px; border: 1px solid var(--stroke); border-radius: 14px; background: var(--surface); }
 .episode-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; margin-bottom: 7px; }

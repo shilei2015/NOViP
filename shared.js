@@ -100,7 +100,7 @@ function searchKey(value) {
 }
 
 function iconHref(name) {
-  return `./assets/icons.svg?v=20261207.7#i-${name}`;
+  return `./assets/icons.svg?v=20261207.8#i-${name}`;
 }
 
 function icon(name) {

@@ -79,7 +79,7 @@ function episodeList(site) {
     if (!url) return [];
     const vid = url.hostname === 'v.qq.com' ? url.pathname.match(/\/([a-zA-Z0-9]{11})\.html$/)?.[1] : undefined;
     const title = plainText(item.title) || '正片';
-    const number = Number((title.match(/第\s*(\d+)\s*集/) || title.match(/^(\d+)$/))?.[1]) || index + 1;
+    const number = Number((title.match(/第\s*(\d+)\s*集/) || title.match(/^(\d+)(?:\s|$)/))?.[1]) || index + 1;
     return [{ title, url: url.href, vid, poster: item.imgUrl || '', number }];
   });
 }
@@ -131,14 +131,21 @@ export async function searchPlatforms(query) {
     extraInfo: { multi_terminal_pc: '1', isNewMarkLabel: '1', themeType: '0', frontVersion: '26120311' },
     featureList: ['DEFAULT_FEFEATURE', 'PC_SHORT_VIDEOS_WATERFALL', 'PC_WANT_EPISODE_V2', 'PC_WANT_EPISODE'],
   }, true);
-  if (!Array.isArray(data.normalList?.itemList)) throw new Error('Invalid platform result list');
-  const found = data.normalList.itemList.map(normalize).filter(Boolean);
-  for (const show of found) {
+  // Multi-season results live in grouped boxes instead of the normal list.
+  const found = new Map();
+  function collect(value) {
+    if (!value || typeof value !== 'object') return;
+    const show = normalize(value);
+    if (show) found.set(show.id, show);
+    else for (const child of Object.values(value)) collect(child);
+  }
+  collect(data);
+  for (const show of found.values()) {
     if (shows.get(show.id)?.until > Date.now()) continue;
     shows.set(show.id, { until: Date.now() + 180_000, request: Promise.resolve(show) });
     if (shows.size > 160) shows.delete(shows.keys().next().value);
   }
-  return found;
+  return [...found.values()];
 }
 
 async function loadEpisodes(id, site, pageNum, scene = 3) {
@@ -151,6 +158,7 @@ async function loadEpisodes(id, site, pageNum, scene = 3) {
 }
 
 async function completeEpisodes(show) {
+  if (!show.platformSites) return show;
   const sources = [];
   let incomplete = false;
   for (const site of show.platformSites) {
@@ -202,13 +210,37 @@ export async function resolvePlatform(value, query) {
     const result = (await searchPlatforms(query)).find(show => show.coverId === coverId || show.sources.some(source => source.episodes.some(episode => episode.url === url.href)));
     if (result) return platformShow(result.id, query);
   }
-  const provider = providers.find(item => item.hosts.includes(url.hostname));
-  const vid = coverId ? url.pathname.match(/\/([a-zA-Z0-9]{11})\.html$/)?.[1] : null;
-  let episodes = [{ title: '正片', url: url.href, vid }];
   if (coverId) {
-    const first = await loadEpisodes('platform-' + coverId, 'qq', 0);
-    episodes = [episodes[0], ...first.filter(episode => episode.url !== url.href)];
+    return cached(requests, 'cover:' + coverId, async () => {
+      const response = await fetch('https://node.video.qq.com/x/api/float_vinfo2?' + new URLSearchParams({ cid: coverId }), {
+        headers: { Referer: 'https://v.qq.com/', 'User-Agent': 'Mozilla/5.0' },
+        signal: AbortSignal.timeout(8500),
+      });
+      if (!response.ok) throw new Error('Platform metadata unavailable');
+      const { c: cover } = await response.json();
+      if (!cover?.title || !Array.isArray(cover.video_ids)) throw new Error('Invalid platform cover');
+      const title = plainText(cover.title);
+      let result;
+      try { result = (await searchPlatforms(title)).find(show => show.coverId === coverId); } catch { /* Cover metadata also carries the full video list. */ }
+      if (result) return platformShow(result.id, title);
+      const details = await loadEpisodes('platform-' + coverId, 'qq', 0, 8);
+      const byVid = new Map(details.map(episode => [episode.vid, episode]));
+      const episodes = cover.video_ids.filter(vid => /^[a-zA-Z0-9]{11}$/.test(vid)).map((vid, index) => ({
+        title: `第 ${index + 1} 集`, number: index + 1,
+        url: `https://v.qq.com/x/cover/${coverId}/${vid}.html`, vid, ...byVid.get(vid),
+      }));
+      if (!episodes.length) throw new Error('Empty platform cover');
+      const show = {
+        id: 'platform-' + coverId, title, lookupQuery: title, label: '腾讯视频', coverId,
+        poster: cover.pic || '', note: episodes.length + ' 集',
+        sources: sourceOptions({ enName: 'qq' }, episodes), episodesIncomplete: false,
+      };
+      shows.set(show.id, { until: Date.now() + 180_000, request: Promise.resolve(show) });
+      return show;
+    });
   }
+  const provider = providers.find(item => item.hosts.includes(url.hostname));
+  const episodes = [{ title: '正片', url: url.href }];
   return {
     id: url.href, title: provider.name, label: provider.name, coverId,
     poster: '', sources: sourceOptions({ enName: provider.id }, episodes),

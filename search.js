@@ -53,9 +53,7 @@ async function search(query, { submit = false } = {}) {
     heading.textContent = '平台播放链接';
     message.textContent = '正在读取播放列表…';
     try {
-      const known = catalog.find(show => show.coverId && url.pathname.includes('/' + show.coverId));
       const params = new URLSearchParams({ url: url.href });
-      if (known) params.set('q', known.title);
       const { show } = await fetchCatalog(`/api/platform/resolve?${params}`, request.signal);
       if (request.signal.aborted) return;
       message.hidden = true;
