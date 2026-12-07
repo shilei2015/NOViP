@@ -31,15 +31,23 @@ function mediaTypeFromValue(value) {
   return url && mediaType(url);
 }
 
+function platformUrl(value) {
+  const url = typeof value === 'string' ? webUrl(value) : null;
+  if (!url || url.port) return null;
+  const hosts = ['v.qq.com', 'm.v.qq.com', 'www.iqiyi.com', 'm.iqiyi.com', 'v.youku.com', 'm.youku.com',
+    'www.bilibili.com', 'm.bilibili.com', 'www.mgtv.com', 'www.le.com', 'tv.sohu.com'];
+  return hosts.includes(url.hostname) && url.pathname !== '/' ? url : null;
+}
+
 function catalogId(id) {
-  return typeof id === 'string' && (catalogById.has(id) || /^ws-\d{1,10}$/.test(id));
+  return typeof id === 'string' && (catalogById.has(id) || /^(?:ws-\d{1,10}|platform-[a-zA-Z0-9]{1,40})$/.test(id));
 }
 
 function readRecords(key) {
   try {
     const saved = JSON.parse(localStorage.getItem(key) || '[]');
     if (Array.isArray(saved)) {
-      return saved.filter(record => record && (catalogId(record.id) || mediaTypeFromValue(record.id)));
+      return saved.filter(record => record && (catalogId(record.id) || mediaTypeFromValue(record.id) || platformUrl(record.id)));
     }
   } catch { /* Older or unavailable storage starts with an empty list. */ }
   return [];
@@ -76,13 +84,14 @@ function searchUrl(query = '') {
   return `./search.html${params.size ? `?${params}` : ''}`;
 }
 
-function watchRoute(id, { from, category, query } = {}) {
+function watchRoute(id, { from, category, query, lookupQuery } = {}) {
   const params = new URLSearchParams();
   if (catalogId(id) || id === 'direct') params.set('id', id);
   if (from) params.set('from', from);
   if (category && category !== 'all') params.set('category', category);
   if (query) params.set('q', query);
-  const hash = mediaTypeFromValue(id) ? `#${new URLSearchParams({ url: id })}` : '';
+  if (lookupQuery) params.set('lookup', lookupQuery);
+  const hash = mediaTypeFromValue(id) || platformUrl(id) ? `#${new URLSearchParams({ url: id })}` : '';
   return `./watch.html${params.size ? `?${params}` : ''}${hash}`;
 }
 
@@ -91,7 +100,7 @@ function searchKey(value) {
 }
 
 function iconHref(name) {
-  return `./assets/icons.svg?v=20261207.4#i-${name}`;
+  return `./assets/icons.svg?v=20261207.5#i-${name}`;
 }
 
 function icon(name) {
@@ -141,7 +150,7 @@ function displayTime(seconds) {
 function playResult(show, { from, category, query } = {}) {
   const result = document.createElement('a');
   result.className = 'movie-card';
-  result.href = watchRoute(show.id, { from, category, query });
+  result.href = watchRoute(show.id, { from, category, query, lookupQuery: show.lookupQuery });
   const art = document.createElement('span');
   art.className = 'movie-art';
   if (show.poster) {
@@ -165,7 +174,7 @@ function recordCard(record, { isContinue = false, favorite = false, from, catego
   const known = catalogById.get(record.id) || (mediaTypeFromValue(record.id) && makeDirectShow(new URL(record.id)));
   const item = document.createElement('a');
   item.className = 'history-item';
-  item.href = watchRoute(record.id, { from, category });
+  item.href = watchRoute(record.id, { from, category, lookupQuery: record.lookupQuery });
   const sources = known && sourcesFor(known);
   const source = sources && (sources.find(source => source.id === record.source) || sources[0]);
   const episode = source?.episodes[record.episode];

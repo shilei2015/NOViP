@@ -48,6 +48,24 @@ async function search(query, { submit = false } = {}) {
     return;
   }
   message.hidden = false;
+  if (platformUrl(query)) {
+    heading.textContent = '平台播放链接';
+    message.textContent = '正在读取播放列表…';
+    try {
+      const known = catalog.find(show => show.coverId && url.pathname.includes('/' + show.coverId));
+      const params = new URLSearchParams({ url: url.href });
+      if (known) params.set('q', known.title);
+      const { show } = await fetchCatalog(`/api/platform/resolve?${params}`, request.signal);
+      if (request.signal.aborted) return;
+      message.hidden = true;
+      searchResults.append(playResult(show, { from: 'search', query }));
+    } catch {
+      if (request.signal.aborted) return;
+      message.textContent = '暂时无法读取播放列表，可打开原网页观看。';
+      searchResults.append(sourceLink(url.href, url.hostname, '打开原网页'));
+    }
+    return;
+  }
   if (url) {
     heading.textContent = '视频链接';
     const platform = platforms.find(item => url.hostname === item.domain || url.hostname.endsWith(`.${item.domain}`));
@@ -63,20 +81,23 @@ async function search(query, { submit = false } = {}) {
   heading.textContent = '搜索结果';
   message.textContent = `正在搜索「${query}」…`;
   let unavailable = false;
+  let unavailableSources = [];
   try {
     const data = await fetchCatalog(`/api/search?q=${encodeURIComponent(query)}`, request.signal);
     if (request.signal.aborted) return;
+    unavailableSources = data.unavailable || [];
     searchResults.append(...data.shows.map(show => playResult(show, { from: 'search', query })));
   } catch {
     if (request.signal.aborted) return;
     unavailable = true;
   }
   if (searchResults.children.length) {
-    message.hidden = true;
+    message.hidden = !unavailableSources.length;
+    message.textContent = unavailableSources.length ? `${unavailableSources.join('、')}暂时无法搜索，已显示其他来源的结果。` : '';
     return;
   }
   message.hidden = false;
-  message.textContent = unavailable ? '片库暂时无法搜索。' : `片库暂无「${query}」。`;
+  message.textContent = unavailable || unavailableSources.length ? '部分搜索来源暂时无法访问，可到平台继续搜索。' : `暂未找到「${query}」。`;
   const sources = document.createElement('div');
   sources.className = 'source-grid';
   for (const platform of platforms) {

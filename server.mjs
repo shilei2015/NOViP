@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { createReadStream } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import serve from 'serve-handler';
+import { searchPlatforms, platformShow, resolvePlatform } from './platform-catalog.mjs';
 
 const root = fileURLToPath(new URL('.', import.meta.url));
 const detailUrl = 'https://api.wsyzy.net/api.php/provide/vod/';
@@ -78,6 +79,14 @@ async function library(category, page) {
   return { shows, more: lists.some(data => data.list.length > offset + perType || Number(data.pagecount) > upstreamPage) };
 }
 
+async function searchLibrary(query) {
+  const result = await upstream(suggestUrl, { mid: 1, wd: query });
+  const ids = result.list.slice(0, 20).map(item => item.id).filter(id => /^\d+$/.test(id));
+  if (!ids.length) return [];
+  const data = await upstream(detailUrl, { ac: 'detail', ids: ids.join(',') });
+  return data.list.map(normalize).filter(Boolean);
+}
+
 function reply(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(data));
@@ -100,11 +109,28 @@ createServer(async (req, res) => {
     if (path === '/api/search') {
       const wd = (url.searchParams.get('q') || '').trim().slice(0, 100);
       if (!wd) return reply(res, 200, { shows: [] });
-      const result = await upstream(suggestUrl, { mid: 1, wd });
-      const ids = result.list.slice(0, 20).map(item => item.id).filter(id => /^\d+$/.test(id));
-      if (!ids.length) return reply(res, 200, { shows: [] });
-      const data = await upstream(detailUrl, { ac: 'detail', ids: ids.join(',') });
-      return reply(res, 200, { shows: data.list.map(normalize).filter(Boolean) });
+      const results = await Promise.allSettled([searchLibrary(wd), searchPlatforms(wd)]);
+      if (results.every(result => result.status === 'rejected')) throw new Error('Search unavailable');
+      const names = ['云片库', '平台搜索'];
+      const shows = results.flatMap(result => result.status === 'fulfilled' ? result.value : []);
+      const titleKey = title => title.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+      const queryKey = titleKey(wd);
+      shows.sort((a, b) => Number(titleKey(b.title) === queryKey) - Number(titleKey(a.title) === queryKey));
+      return reply(res, 200, {
+        shows,
+        unavailable: names.filter((name, index) => results[index].status === 'rejected'),
+      });
+    }
+    const platformId = path.match(/^\/api\/platform\/show\/(platform-[a-zA-Z0-9]{1,40})$/)?.[1];
+    if (platformId) {
+      const query = (url.searchParams.get('q') || '').trim().slice(0, 100);
+      const show = await platformShow(platformId, query);
+      return show ? reply(res, 200, { show }) : reply(res, 404, { error: '找不到这部平台影片。' });
+    }
+    if (path === '/api/platform/resolve') {
+      const query = (url.searchParams.get('q') || '').trim().slice(0, 100);
+      const show = await resolvePlatform(url.searchParams.get('url'), query);
+      return show ? reply(res, 200, { show }) : reply(res, 400, { error: '无法识别这个平台播放链接。' });
     }
     const id = path.match(/^\/api\/show\/([0-9]{1,10})$/)?.[1];
     if (id) {
