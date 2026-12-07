@@ -830,7 +830,7 @@ function receiveResolverStatus(data) {
     active.resolverTimestamp = data.ts;
   }
   const episodeUrl = data.episode?.episode_id || data.current_episode?.episode_id || data.episode_id;
-  const token = episodeUrl || data.token;
+  const token = webUrl(episodeUrl) ? episodeUrl : data.token;
   if (typeof token === 'string') {
     const index = active.source.episodes.findIndex(episode => episodePageUrl(active.show, episode) === token);
     if (index < 0) return;
