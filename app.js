@@ -3,11 +3,14 @@ const player = byId('player');
 const playSurface = byId('play-surface');
 const togglePlayButton = byId('toggle-play');
 const progress = byId('seek');
+const playbackTime = byId('time');
 const autoplay = byId('autoplay');
 const episodeList = byId('episodes');
 const playerMessage = byId('player-message');
 const embedPlayer = byId('embed-player');
-const embedSpeed = byId('embed-speed');
+const holdSpeed = byId('hold-speed');
+const speedIndicator = byId('speed-indicator');
+const fullscreen = byId('fullscreen');
 const retrySource = byId('retry-source');
 const watchSource = byId('watch-source');
 const moreEpisodes = byId('more-episodes');
@@ -21,7 +24,7 @@ let active;
 let gesture;
 let suppressClick = false;
 let embedInstance = 0;
-let embedGesture;
+let speedRequest = 0;
 let hls;
 let hlsScript;
 let episodeRange = 0;
@@ -49,16 +52,35 @@ function saveProgress(force = false) {
 }
 
 function renderProgress() {
-  progress.value = String(video.currentTime);
-  byId('time').textContent = `${displayTime(video.currentTime)} / ${displayTime(video.duration)}`;
+  const embedded = active.source.kind === 'tencent';
+  const position = embedded ? active.seekPreview ?? active.position : video.currentTime;
+  const duration = embedded ? active.duration : video.duration;
+  const seekable = Number.isFinite(duration) && duration > 0;
+  progress.disabled = !seekable;
+  progress.max = seekable ? String(duration) : '1';
+  progress.value = seekable ? String(position) : '0';
+  playbackTime.textContent = `${displayTime(position)} / ${displayTime(duration)}`;
+}
+
+function isPlaying() {
+  if (active?.source.kind === 'native') return !video.paused && !video.ended && !video.error;
+  return active?.playing === true;
+}
+
+function labelPlayerButton(button, label, iconName) {
+  button.setAttribute('aria-label', label);
+  button.title = label;
+  button.querySelector('use').setAttribute('href', iconHref(iconName));
 }
 
 function renderPlayState() {
-  const playing = !video.paused && !video.ended;
+  const playing = isPlaying();
+  const label = playing ? '暂停' : '播放';
   byId('big-play').hidden = playing;
-  playSurface.setAttribute('aria-label', playing ? '暂停' : '播放');
-  togglePlayButton.setAttribute('aria-label', playing ? '暂停' : '播放');
-  togglePlayButton.querySelector('use').setAttribute('href', iconHref(playing ? 'pause' : 'play'));
+  playSurface.setAttribute('aria-label', label);
+  labelPlayerButton(togglePlayButton, label, playing ? 'pause' : 'play');
+  togglePlayButton.disabled = active?.source.kind === 'tencent' && !active.embedReady;
+  holdSpeed.disabled = !playing;
 }
 
 function showPlayerMessage(message) {
@@ -76,14 +98,14 @@ function playVideo() {
 }
 
 function togglePlayback() {
-  if (video.paused || video.ended) playVideo();
-  else video.pause();
+  if (active?.source.kind === 'tencent') sendEmbed('send', isPlaying() ? 'pause' : 'play');
+  else if (isPlaying()) video.pause();
+  else playVideo();
 }
 
-function sendEmbed(type, action, ...value) {
+function sendEmbed(type, action, value = [], seq = active?.instance) {
   if (!active?.embedReady) return;
-  const seq = active.instance;
-  active.frame.contentWindow.postMessage({ type, action, seq, value }, tencentOrigin);
+  active.frame.contentWindow?.postMessage({ type, action, seq, value }, tencentOrigin);
 }
 
 function mountEmbed(show, episode, position) {
@@ -94,7 +116,6 @@ function mountEmbed(show, episode, position) {
   const url = new URL('/txp/iframe/player.html', tencentOrigin);
   active.frame = frame;
   active.instance = `pianke-${++embedInstance}`;
-  active.position = position;
   url.search = new URLSearchParams({
     vid: episode.vid,
     autoplay: 'true',
@@ -127,8 +148,10 @@ function mountResolver(show, episode) {
 }
 
 retrySource.addEventListener('click', () => {
-  if (!active?.frame) return;
-  const { show, source, index, position } = active;
+  if (!active) return;
+  const { show, source, index } = active;
+  let position = active.position;
+  if (source.kind === 'native') position = video.ended ? 0 : video.currentTime || active.resumePosition;
   selectEpisode(show, source, index, { position, play: true });
 });
 
@@ -146,34 +169,48 @@ window.addEventListener('message', event => {
   }
   if (active.source.kind !== 'tencent') return;
   const { type, action, args, playerSpecifyId, seq, value } = event.data || {};
-  if (type === 'send' && action === 'getPlaybackRate' && seq === active.instance) {
-    if (embedGesture && Number.isFinite(value) && value > 0) embedGesture.rate = value;
+  if (type === 'send') {
+    if (action === 'getPlaybackRate' && gesture?.requestId === seq && Number.isFinite(value) && value > 0) {
+      gesture.rate = value;
+    }
+    if (action === 'getDuration' && seq === active.instance && Number.isFinite(value) && value > 0) {
+      active.duration = value;
+      renderProgress();
+    }
     return;
   }
   if (playerSpecifyId !== active.instance) return;
   if (type === 'ready') {
+    if (active.embedReady) return;
     active.embedReady = true;
-    for (const name of ['VIDEO_PLAYING', 'VIDEO_PAUSE', 'VIDEO_END', 'VIDEO_AUTOPLAY_BLOCKED', 'timeupdate', 'error']) {
+    for (const name of ['VIDEO_DURATION_CHANGE', 'VIDEO_PLAYING', 'VIDEO_PAUSE', 'VIDEO_END', 'VIDEO_AUTOPLAY_BLOCKED', 'timeupdate', 'error']) {
       sendEmbed('listen', name);
     }
+    sendEmbed('send', 'getDuration');
+    renderPlayState();
     return;
   }
   if (type !== 'listen') return;
+  if (action === 'VIDEO_DURATION_CHANGE') sendEmbed('send', 'getDuration');
   if (action === 'VIDEO_PLAYING') {
+    active.playing = true;
     active.started = true;
-    embedSpeed.disabled = false;
+    if (!active.duration) sendEmbed('send', 'getDuration');
     showPlayerMessage('');
+    renderPlayState();
     saveProgress(true);
   }
-  if (action === 'VIDEO_PAUSE' || action === 'error') {
-    restoreEmbedSpeed();
-    embedSpeed.disabled = true;
+  if (action === 'VIDEO_PAUSE' || action === 'VIDEO_AUTOPLAY_BLOCKED' || action === 'error') {
+    active.playing = false;
+    restoreSpeed();
+    renderPlayState();
     saveProgress(true);
     if (action === 'error') showPlayerMessage('腾讯播放器暂时无法播放，可打开原站观看。');
+    if (action === 'VIDEO_AUTOPLAY_BLOCKED') showPlayerMessage('轻点画面继续播放。');
   }
-  if (action === 'VIDEO_AUTOPLAY_BLOCKED') showPlayerMessage('轻点腾讯播放器继续播放。');
-  if (action === 'timeupdate' && active.started && Number.isFinite(args?.[0]?.currentTime)) {
+  if (action === 'timeupdate' && Number.isFinite(args?.[0]?.currentTime)) {
     active.position = args[0].currentTime;
+    renderProgress();
     saveProgress();
   }
   if (action === 'VIDEO_END' && active.started) finishEpisode();
@@ -181,11 +218,14 @@ window.addEventListener('message', event => {
 
 function finishEpisode() {
   if (!active) return;
-  if (active.frame) {
+  restoreSpeed();
+  if (active.source.kind === 'tencent') {
+    active.playing = false;
+    active.seekPreview = undefined;
     active.position = 0;
-    restoreEmbedSpeed();
-    embedSpeed.disabled = true;
+    renderProgress();
   }
+  renderPlayState();
   saveProgress(true);
   const { show, source, index } = active;
   if (autoplay.checked && index + 1 < source.episodes.length) {
@@ -193,44 +233,14 @@ function finishEpisode() {
   }
 }
 
-function restoreEmbedSpeed() {
-  if (!embedGesture) return;
-  clearTimeout(embedGesture.timer);
-  if (embedGesture.fast) sendEmbed('send', 'setPlaybackRate', embedGesture.rate);
-  embedGesture = null;
-  embedSpeed.removeAttribute('data-held');
-  embedSpeed.querySelector('span').textContent = '按住 2×';
-}
-
-embedSpeed.addEventListener('pointerdown', event => {
-  if (!event.isPrimary || event.button !== 0 || !active?.embedReady) return;
-  embedSpeed.setPointerCapture(event.pointerId);
-  const press = { id: event.pointerId, rate: 1 };
-  embedGesture = press;
-  sendEmbed('send', 'getPlaybackRate');
-  press.timer = setTimeout(() => {
-    if (embedGesture !== press) return;
-    press.fast = true;
-    sendEmbed('send', 'setPlaybackRate', 2);
-    embedSpeed.dataset.held = '';
-    embedSpeed.querySelector('span').textContent = '2× 播放中';
-  }, 350);
-});
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  embedSpeed.addEventListener(type, event => {
-    if (embedGesture?.id === event.pointerId) restoreEmbedSpeed();
-  });
-}
-embedSpeed.addEventListener('contextmenu', event => event.preventDefault());
-
 function unloadPlayer() {
   restoreSpeed();
-  restoreEmbedSpeed();
   active = null;
   embedPlayer.replaceChildren();
   hls?.destroy();
   hls = null;
   video.pause();
+  video.playbackRate = 1;
   if (video.hasAttribute('src')) {
     video.removeAttribute('src');
     video.load();
@@ -263,15 +273,20 @@ async function selectEpisode(show, source, index, { position = 0, play = false }
   const changedSource = active?.source !== source;
   unloadPlayer();
   const episode = source.episodes[index];
-  active = { show, source, index, resumePosition: position, started: false, lastSaved: 0 };
+  active = { show, source, index, position, resumePosition: position, started: false, lastSaved: 0 };
   byId('watch-source-label').textContent = source.name;
   showPlayerMessage('');
   const native = source.kind === 'native';
-  player.hidden = !native;
+  const controllable = native || source.kind === 'tencent';
+  video.hidden = !native;
+  playSurface.hidden = !native;
   embedPlayer.hidden = native;
-  byId('embed-actions').hidden = native;
-  retrySource.hidden = source.kind !== 'resolver';
-  embedSpeed.hidden = source.kind !== 'tencent';
+  watchSource.hidden = native;
+  byId('player-progress').hidden = !controllable;
+  togglePlayButton.hidden = !controllable;
+  holdSpeed.hidden = !controllable;
+  if (controllable) renderProgress();
+  renderPlayState();
   const nextRange = Math.floor(index / episodesPerRange);
   if (changedSource || episodeRange !== nextRange) {
     episodeRange = nextRange;
@@ -279,16 +294,11 @@ async function selectEpisode(show, source, index, { position = 0, play = false }
   }
   updateEpisodeSelection();
   if (!native) {
-    embedSpeed.disabled = true;
     if (source.kind === 'tencent') mountEmbed(show, episode, position);
     else mountResolver(show, episode);
     return;
   }
-  progress.disabled = true;
-  progress.value = '0';
-  byId('time').textContent = '0:00 / –:––';
   video.poster = episode.poster || '';
-  renderPlayState();
   video.autoplay = play;
   if (mediaTypeFromValue(episode.url) === 'hls') {
     const request = active;
@@ -477,95 +487,147 @@ async function openWatchPage() {
 }
 
 function restoreSpeed() {
-  if (gesture) clearTimeout(gesture.timer);
+  if (!gesture) return;
+  const { timer, fast, rate } = gesture;
   gesture = null;
-  video.playbackRate = 1;
-  byId('speed-indicator').hidden = true;
+  clearTimeout(timer);
+  if (fast) {
+    if (active.source.kind === 'tencent') sendEmbed('send', 'setPlaybackRate', [rate]);
+    else video.playbackRate = rate;
+  }
+  holdSpeed.removeAttribute('data-held');
+  speedIndicator.hidden = true;
 }
 
-playSurface.addEventListener('pointerdown', event => {
-  if (!event.isPrimary || event.button !== 0) return;
-  suppressClick = false;
-  if (video.paused || video.ended) return;
-  const press = { id: event.pointerId, x: event.clientX, y: event.clientY };
+function startSpeedHold(control, pointer) {
+  if (gesture || !isPlaying()) return;
+  const embedded = active.source.kind === 'tencent';
+  const press = { control, pointer, rate: embedded ? 1 : video.playbackRate };
   gesture = press;
-  playSurface.setPointerCapture(press.id);
+  if (embedded) {
+    press.requestId = `speed-${++speedRequest}`;
+    sendEmbed('send', 'getPlaybackRate', [], press.requestId);
+  }
   press.timer = setTimeout(() => {
-    if (gesture !== press || video.paused || video.ended) return;
-    video.playbackRate = 2;
-    byId('speed-indicator').hidden = false;
-    suppressClick = true;
+    if (gesture !== press || !isPlaying()) return;
+    press.fast = true;
+    if (embedded) sendEmbed('send', 'setPlaybackRate', [2]);
+    else video.playbackRate = 2;
+    holdSpeed.dataset.held = '';
+    speedIndicator.hidden = false;
+    if (control === playSurface) suppressClick = true;
   }, 350);
-});
+}
+
+for (const control of [playSurface, holdSpeed]) {
+  control.addEventListener('pointerdown', event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    if (control === playSurface) suppressClick = false;
+    startSpeedHold(control, { id: event.pointerId, x: event.clientX, y: event.clientY });
+    if (gesture?.control === control && gesture.pointer?.id === event.pointerId) {
+      control.setPointerCapture(event.pointerId);
+    }
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    control.addEventListener(type, event => {
+      if (gesture?.control === control && gesture.pointer?.id === event.pointerId) restoreSpeed();
+    });
+  }
+  control.addEventListener('contextmenu', event => event.preventDefault());
+}
 playSurface.addEventListener('pointermove', event => {
-  if (gesture?.id !== event.pointerId) return;
-  if (Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) <= 12) return;
+  if (gesture?.control !== playSurface || gesture.pointer.id !== event.pointerId) return;
+  if (Math.hypot(event.clientX - gesture.pointer.x, event.clientY - gesture.pointer.y) <= 12) return;
   suppressClick = true;
   restoreSpeed();
 });
-for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-  playSurface.addEventListener(type, event => {
-    if (gesture?.id === event.pointerId) restoreSpeed();
-  });
-}
 playSurface.addEventListener('click', event => {
   if (!suppressClick || event.detail === 0) togglePlayback();
 });
-playSurface.addEventListener('contextmenu', event => event.preventDefault());
-window.addEventListener('blur', () => {
-  restoreSpeed();
-  restoreEmbedSpeed();
+holdSpeed.addEventListener('keydown', event => {
+  if (event.key !== ' ' && event.key !== 'Enter') return;
+  event.preventDefault();
+  if (!event.repeat) startSpeedHold(holdSpeed);
 });
+holdSpeed.addEventListener('keyup', event => {
+  if ((event.key === ' ' || event.key === 'Enter') && gesture?.control === holdSpeed && !gesture.pointer) restoreSpeed();
+});
+holdSpeed.addEventListener('blur', () => {
+  if (gesture?.control === holdSpeed) restoreSpeed();
+});
+window.addEventListener('blur', restoreSpeed);
 window.addEventListener('pagehide', () => saveProgress(true));
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) return;
   restoreSpeed();
-  restoreEmbedSpeed();
   saveProgress(true);
 });
 
 togglePlayButton.addEventListener('click', togglePlayback);
-progress.addEventListener('input', () => { video.currentTime = Number(progress.value); });
-video.addEventListener('durationchange', () => {
-  const seekable = Number.isFinite(video.duration) && video.duration > 0;
-  progress.disabled = !seekable;
-  if (seekable) progress.max = String(video.duration);
+progress.addEventListener('input', () => {
+  const position = Number(progress.value);
+  if (active?.source.kind === 'native') video.currentTime = position;
+  if (active?.source.kind === 'tencent') {
+    active.seekPreview = position;
+    renderProgress();
+  }
+});
+progress.addEventListener('change', () => {
+  if (active?.source.kind !== 'tencent' || active.seekPreview === undefined) return;
+  const position = active.seekPreview;
+  active.seekPreview = undefined;
+  sendEmbed('send', 'seekTo', [position]);
+});
+progress.addEventListener('pointercancel', () => {
+  if (active?.source.kind !== 'tencent') return;
+  active.seekPreview = undefined;
   renderProgress();
 });
+video.addEventListener('durationchange', () => {
+  if (active?.source.kind === 'native') renderProgress();
+});
 video.addEventListener('loadedmetadata', () => {
-  const position = active?.resumePosition;
+  if (active?.source.kind !== 'native') return;
+  const position = active.resumePosition;
+  active.resumePosition = 0;
   if (position > 0 && position < video.duration - 0.25) video.currentTime = position;
 });
 video.addEventListener('timeupdate', () => {
+  if (active?.source.kind !== 'native') return;
   renderProgress();
   saveProgress();
 });
 video.addEventListener('playing', () => {
-  if (!active || active.frame) return;
+  if (active?.source.kind !== 'native' || video.paused) return;
   active.started = true;
   showPlayerMessage('');
   renderPlayState();
   saveProgress(true);
 });
 video.addEventListener('pause', () => {
+  if (active?.source.kind !== 'native' || !video.paused) return;
   restoreSpeed();
   renderPlayState();
   saveProgress(true);
 });
 video.addEventListener('ended', () => {
-  renderPlayState();
-  if (!active?.frame) finishEpisode();
+  if (active?.source.kind === 'native' && video.ended) finishEpisode();
 });
 video.addEventListener('error', () => {
-  if (!active || !video.error) return;
+  if (active?.source.kind !== 'native' || !video.error) return;
+  restoreSpeed();
   showPlayerMessage('视频暂时无法加载，可重试或切换片源。');
   renderPlayState();
 });
-byId('fullscreen').addEventListener('click', async () => {
+document.addEventListener('fullscreenchange', () => {
+  const expanded = document.fullscreenElement === player;
+  labelPlayerButton(fullscreen, expanded ? '退出全屏' : '全屏', expanded ? 'exit-screen' : 'screen');
+});
+fullscreen.addEventListener('click', async () => {
   try {
-    if (document.fullscreenElement) await document.exitFullscreen();
+    if (document.fullscreenElement === player) await document.exitFullscreen();
     else if (document.fullscreenEnabled && player.requestFullscreen) await player.requestFullscreen();
-    else if (video.webkitEnterFullscreen) video.webkitEnterFullscreen();
+    else if (active?.source.kind === 'native' && video.webkitEnterFullscreen) video.webkitEnterFullscreen();
     else showPlayerMessage('当前浏览器不支持全屏。');
   } catch {
     showPlayerMessage('暂时无法进入全屏。');
