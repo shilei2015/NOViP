@@ -52,6 +52,7 @@ main { padding-bottom: max(42px, env(safe-area-inset-bottom)); }
 .continue-section .link-icon { color: var(--accent); }
 .category-bar, .source-options, .episode-ranges { display: flex; flex-wrap: wrap; gap: 7px; }
 .category-bar { padding: 3px 1px 5px; }
+#library > .category-bar { margin-top: 20px; }
 .category-bar button, .source-options button, .episode-ranges button, .secondary { min-height: 42px; padding: 0 14px; flex: none; border: 1px solid var(--stroke); border-radius: 9px; color: var(--muted); background: var(--surface); font-size: 13px; }
 .category-bar button:hover, .source-options button:hover, .episode-ranges button:hover, .secondary:hover { border-color: #667e74; }
 .category-bar button[aria-pressed="true"], .source-options button[aria-pressed="true"] { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); font-weight: 700; }
@@ -196,7 +197,9 @@ body.player-expanded { overflow: hidden; }
 .episode:hover { border-color: #667e74; }
 @media (max-width: 670px) {
   .shell { width: calc(100% - 32px); }
-  .topbar-inner { min-height: 63px; }
+  .topbar-inner { align-items: flex-start; flex-direction: column; gap: 8px; padding-block: 12px 8px; }
+  .topbar nav { width: 100%; }
+  .topbar nav a { flex: 1; justify-content: center; padding-inline: 6px; }
   .search-hero { padding-top: 13px; padding-bottom: 11px; }
   .category-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .category-bar button { min-height: 40px; padding-inline: 12px; }

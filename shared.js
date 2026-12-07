@@ -64,11 +64,16 @@ function setFavorite(record, saved) {
   return writeStorage(favoritesKey, JSON.stringify(favorites));
 }
 
-function libraryUrl({ category, query } = {}) {
+function libraryUrl({ category } = {}) {
   const params = new URLSearchParams();
   if (category && category !== 'all' && Object.hasOwn(categories, category)) params.set('category', category);
+  return `./library.html${params.size ? `?${params}` : ''}`;
+}
+
+function searchUrl(query = '') {
+  const params = new URLSearchParams();
   if (query) params.set('q', query);
-  return params.size ? `./?${params}` : './';
+  return `./search.html${params.size ? `?${params}` : ''}`;
 }
 
 function watchRoute(id, { from, category, query } = {}) {
@@ -86,7 +91,7 @@ function searchKey(value) {
 }
 
 function iconHref(name) {
-  return `./assets/icons.svg?v=20261207.3#i-${name}`;
+  return `./assets/icons.svg?v=20261207.4#i-${name}`;
 }
 
 function icon(name) {
@@ -131,6 +136,29 @@ function displayTime(seconds) {
   if (!Number.isFinite(seconds)) return '–:––';
   const minutes = Math.floor(seconds / 60);
   return `${minutes}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+}
+
+function playResult(show, { from, category, query } = {}) {
+  const result = document.createElement('a');
+  result.className = 'movie-card';
+  result.href = watchRoute(show.id, { from, category, query });
+  const art = document.createElement('span');
+  art.className = 'movie-art';
+  if (show.poster) {
+    const image = document.createElement('img');
+    image.src = show.poster;
+    image.alt = '';
+    image.loading = 'lazy';
+    image.addEventListener('error', () => image.remove(), { once: true });
+    art.append(image);
+  }
+  const action = document.createElement('span');
+  action.className = 'result-play';
+  action.append(icon('play'));
+  art.append(action);
+  const subtitle = [show.note || show.label, show.year].filter(Boolean).join(' · ');
+  result.append(art, linkText(show.title, subtitle));
+  return result;
 }
 
 function recordCard(record, { isContinue = false, favorite = false, from, category } = {}) {

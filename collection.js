@@ -35,8 +35,27 @@ function renderFavorites() {
 
 const isFavoritesPage = Boolean(byId('favorites-list'));
 const renderCollection = isFavoritesPage ? renderFavorites : renderHistory;
+
+function openLegacyHomePage() {
+  if (isFavoritesPage) return false;
+  const params = new URLSearchParams(location.search);
+  const id = location.hash.match(/^#watch-(.+)$/)?.[1];
+  let destination;
+  if (catalogId(id) || id === 'direct') {
+    destination = watchRoute(id);
+  } else if (params.has('q')) {
+    destination = searchUrl(params.get('q').trim());
+  } else if (params.has('category')) {
+    destination = libraryUrl({ category: params.get('category') });
+  } else {
+    return false;
+  }
+  location.replace(destination);
+  return true;
+}
+
 window.addEventListener('pageshow', renderCollection);
 window.addEventListener('storage', event => {
   if (event.key === (isFavoritesPage ? favoritesKey : historyKey) || event.key === null) renderCollection();
 });
-renderCollection();
+if (!openLegacyHomePage()) renderCollection();

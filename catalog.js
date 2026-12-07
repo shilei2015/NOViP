@@ -185,11 +185,11 @@ const awakeningEpisodes = [
 ];
 
 
+// Playback data for existing links, viewing history, and favorites.
 const catalog = [
   {
     id: 'full-time-awakening',
     title: '全职觉醒',
-    aliases: ['全職覺醒'],
     label: '腾讯视频 · 动态漫',
     poster: 'https://vcover-vt-pic.puui.qpic.cn/vcover_vt_pic/0/mzc003k84d1a6491773891645/260?imageView2/2/w/435/h/606',
     coverId: 'mzc003k84d1a649',
@@ -199,16 +199,11 @@ const catalog = [
       { id: 'tencent', name: '腾讯官方', kind: 'tencent', episodes: awakeningEpisodes.slice(0, 2) },
     ],
     more: { lastEpisode: 183 },
-    category: 'anime',
-    note: '动态漫 · 全 183 集',
   },
   {
     id: 'samples',
     title: '自然短片',
-    aliases: ['自然', '样片', '花间访客', '蜜蜂', 'flower', '草地上的兔子', '兔子', 'rabbit'],
     label: '自然纪录短片',
-    category: 'docs',
-    note: '2 段短片',
     poster: 'assets/flower.jpg',
     episodes: [
       { title: '花间访客', url: 'assets/flower.mp4', poster: 'assets/flower.jpg' },

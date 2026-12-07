@@ -495,15 +495,18 @@ async function openWatchPage() {
   const backLabel = back.querySelector('span');
   const from = watchParams.get('from');
   const query = watchParams.get('q');
-  if (from === 'recent') {
-    back.href = './recent.html';
-    backLabel.textContent = '返回最近观看';
-  } else if (from === 'favorites') {
+  if (from === 'favorites') {
     back.href = './favorites.html';
     backLabel.textContent = '返回我的收藏';
+  } else if (from === 'search' || (!from && query)) {
+    back.href = searchUrl(query);
+    backLabel.textContent = '返回搜索结果';
+  } else if (from === 'library' || (!from && watchParams.has('category'))) {
+    back.href = libraryUrl({ category: watchParams.get('category') });
+    backLabel.textContent = '返回片库';
   } else {
-    back.href = libraryUrl({ category: watchParams.get('category'), query });
-    backLabel.textContent = query ? '返回搜索结果' : '返回片库';
+    back.href = './';
+    backLabel.textContent = '返回最近观看';
   }
   const status = byId('watch-status');
   const id = watchParams.get('id');

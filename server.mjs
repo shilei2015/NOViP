@@ -117,7 +117,7 @@ createServer(async (req, res) => {
       if (req.method === 'HEAD') return res.end();
       return createReadStream(new URL('./node_modules/hls.js/dist/hls.min.js', import.meta.url)).pipe(res);
     }
-    if (/^\/(?:|(?:index|watch|recent|favorites)\.html|styles\.css|(?:app|catalog|collection|home|shared)\.js|assets\/[a-zA-Z0-9_.-]+)$/.test(path)) {
+    if (/^\/(?:|(?:index|watch|recent|favorites|search|library)\.html|styles\.css|(?:app|catalog|collection|search|library|shared)\.js|assets\/[a-zA-Z0-9_.-]+)$/.test(path)) {
       if (path === '/') req.url = '/index.html';
       return await serve(req, res, { public: root, cleanUrls: false, directoryListing: false });
     }
