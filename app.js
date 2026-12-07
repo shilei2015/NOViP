@@ -74,6 +74,14 @@ function episodePageUrl(show, episode) {
   return episode.url || tencentEpisodeUrl(show, episode.vid);
 }
 
+function episodeUrlKey(value) {
+  const url = platformUrl(value);
+  if (url && ['www.iqiyi.com', 'm.iqiyi.com'].includes(url.hostname) && /^\/[vwp]_[a-z0-9]+\.html$/i.test(url.pathname)) {
+    return 'iqiyi:' + url.pathname;
+  }
+  return value;
+}
+
 function saveProgress(force = false) {
   if (!active?.started) return;
   const position = active.frame ? active.position : video.ended ? 0 : video.currentTime;
@@ -83,6 +91,7 @@ function saveProgress(force = false) {
   const episode = source.episodes[index];
   const record = {
     id: show.id, source: source.id, episode: index, episodeTitle: episode.title,
+    episodeUrl: episodePageUrl(show, episode),
     position, title: show.title, poster: show.poster || '', lookupQuery: show.lookupQuery,
   };
   const watchHistory = [record, ...readHistory().filter(item => item.id !== record.id)].slice(0, 20);
@@ -530,6 +539,7 @@ function renderEpisodeOptions(show, source) {
     button.className = 'episode';
     if (episode.poster) {
       const image = document.createElement('img');
+      image.referrerPolicy = 'no-referrer';
       image.src = episode.poster;
       image.alt = '';
       button.append(image);
@@ -606,7 +616,15 @@ function showWatch(show) {
   const record = readHistory().find(item => item.id === show.id);
   const sources = sourcesFor(show);
   const source = sources.find(item => item.id === record?.source || item.id === 'qq-' + record?.source) || sources[0];
-  const index = Number.isInteger(record?.episode) && source.episodes[record.episode] ? record.episode : 0;
+  const requestedIndex = source.episodes.findIndex(episode => episodeUrlKey(episodePageUrl(show, episode)) === episodeUrlKey(show.initialEpisodeUrl));
+  let index = -1;
+  if (record?.episodeUrl) {
+    index = source.episodes.findIndex(episode => episodeUrlKey(episodePageUrl(show, episode)) === episodeUrlKey(record.episodeUrl));
+  } else if (Number.isInteger(record?.episode) && source.episodes[record.episode]) {
+    index = record.episode;
+  }
+  // Older pasted links saved their only entry as “正片”, even for a later episode.
+  if (index < 0 || record?.episodeTitle === '正片' && requestedIndex >= 0) index = Math.max(0, requestedIndex);
   byId('watch-title').textContent = show.title;
   document.title = `${show.title} · 片刻`;
   const showSourceOptions = sources.length > 1;
@@ -1030,6 +1048,7 @@ function requestResolverStatus() {
 
 function receiveResolverStatus(data) {
   if (data?.source !== 'yingji-player' || data.version !== 1) return;
+  let episodeChanged = false;
   if (Number.isFinite(data.ts)) {
     if (data.ts < (active.resolverTimestamp || 0)) return;
     active.resolverTimestamp = data.ts;
@@ -1044,8 +1063,8 @@ function receiveResolverStatus(data) {
     token = active.pendingEpisodeUrl;
   }
   if (typeof token === 'string') {
-    if (active.pendingEpisodeUrl && token !== active.pendingEpisodeUrl) return;
-    const index = active.source.episodes.findIndex(episode => episodePageUrl(active.show, episode) === token);
+    if (active.pendingEpisodeUrl && episodeUrlKey(token) !== episodeUrlKey(active.pendingEpisodeUrl)) return;
+    const index = active.source.episodes.findIndex(episode => episodeUrlKey(episodePageUrl(active.show, episode)) === episodeUrlKey(token));
     if (index < 0) return;
     active.resolverReady = true;
     if (active.pendingEpisodeUrl) {
@@ -1055,6 +1074,7 @@ function receiveResolverStatus(data) {
     }
     if (index !== active.index) {
       saveProgress(true);
+      episodeChanged = true;
       active.index = index;
       active.position = 0;
       active.started = false;
@@ -1085,7 +1105,7 @@ function receiveResolverStatus(data) {
     state.ready_state === undefined && active.playing && state.duration > 0;
   if (ready || ['error', 'autoplayblocked'].includes(data.type)) setLoading(false);
   if (active.playing) active.started = true;
-  if (active.started) saveProgress();
+  if (active.started) saveProgress(episodeChanged);
   if (data.type === 'ended' && data.ended === true && active.started) finishEpisode();
 }
 

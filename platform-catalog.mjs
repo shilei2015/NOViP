@@ -89,14 +89,83 @@ function sourceOptions(site, episodes) {
   const provider = providers.find(item => item.hosts.includes(new URL(episodes[0].url).hostname));
   const name = provider?.name || plainText(site.showName);
   const id = provider?.id || site.enName;
-  const sources = [
+  return [
     { id: id + '-aibox', name: name + ' · 臻享解析', kind: 'resolver', url: 'https://aibox.eu.org/', episodes },
     { id: id + '-789', name: name + ' · 789 解析', kind: 'resolver', url: 'https://jiexi.789jiexi.com/', episodes },
   ];
-  if (id === 'qq' && episodes.every(episode => episode.vid)) {
-    sources.unshift({ id: 'tencent', name: '腾讯官方', kind: 'tencent', episodes });
+}
+
+async function requestIqiyi(path, params = {}) {
+  const url = new URL(path, 'https://pcw-api.iqiyi.com');
+  url.search = new URLSearchParams(params);
+  return cached(requests, url.href, async () => {
+    const response = await fetch(url, {
+      headers: { Referer: 'https://www.iqiyi.com/', 'User-Agent': 'Mozilla/5.0' },
+      signal: AbortSignal.timeout(8500),
+    });
+    if (!response.ok) throw new Error('iQiyi metadata unavailable');
+    const { code, data } = await response.json();
+    if (code !== 'A00000' || !data || typeof data !== 'object') throw new Error('Invalid iQiyi metadata');
+    return data;
+  });
+}
+
+async function iqiyiShow(url) {
+  const slug = url.pathname.match(/^\/[vwp]_([a-z0-9]+)\.html$/i)?.[1];
+  if (!slug) return null;
+  // iQiyi's public play page converts its base-36 URL identifier to a TV ID.
+  // BigInt keeps the XOR intact beyond JavaScript's 32-bit bitwise range.
+  let encoded = 0n;
+  for (const digit of slug.toLowerCase()) encoded = encoded * 36n + BigInt(parseInt(digit, 36));
+  let tvId = encoded ^ 0x75706971676cn;
+  if (tvId < 900000n) tvId = 100n * (tvId + 900000n);
+  const sharedId = url.searchParams.get('shareId') || url.searchParams.get('positiveId');
+  const decodedId = sharedId && Buffer.from(sharedId, 'base64').toString('utf8');
+  if (/^[1-9]\d{0,16}$/.test(decodedId)) tvId = BigInt(decodedId);
+  const video = await requestIqiyi('/video/video/baseinfo/' + tvId);
+  const currentUrl = platformUrl(video.playUrl);
+  if (!currentUrl || !/\biqiyi\.com$/.test(currentUrl.hostname)) return null;
+  const isSeries = video.contentType === 1 && Number(video.videoCount) > 1 && video.albumId;
+  const title = plainText(isSeries ? video.albumName || video.name : video.name || video.albumName);
+  const rows = new Map([[currentUrl.href, video]]);
+  let incomplete = false;
+  let total = Number(video.videoCount) || 1;
+  if (isSeries) {
+    try {
+      const params = { aid: String(video.albumId), size: 100 };
+      const first = await requestIqiyi('/albums/album/avlistinfo', { ...params, page: 1 });
+      for (const item of first.epsodelist || []) {
+        const page = platformUrl(item.playUrl);
+        if (page) rows.set(page.href, item);
+      }
+      total = Math.max(total, Number(first.total) || 0);
+      const pages = Math.ceil(total / 100);
+      for (let start = 2; start <= pages; start += 4) {
+        const batch = Array.from({ length: Math.min(4, pages - start + 1) }, (_, index) => start + index);
+        const results = await Promise.allSettled(batch.map(page => requestIqiyi('/albums/album/avlistinfo', { ...params, page })));
+        for (const result of results) {
+          if (result.status !== 'fulfilled') { incomplete = true; continue; }
+          for (const item of result.value.epsodelist || []) {
+            const page = platformUrl(item.playUrl);
+            if (page) rows.set(page.href, item);
+          }
+        }
+      }
+    } catch { incomplete = true; }
+    if (rows.size < total) incomplete = true;
   }
-  return sources;
+  const episodes = [...rows.entries()].map(([page, item], index) => ({
+    url: page, number: Number(item.order) || index + 1,
+    title: plainText(item.subtitle || item.shortTitle || item.name) || `第 ${index + 1} 集`,
+    poster: String(item.imageUrl || '').replace(/^http:/, 'https:'),
+  })).sort((a, b) => a.number - b.number);
+  return {
+    id: url.href, title, label: '爱奇艺', lookupQuery: title,
+    poster: String(video.albumImageUrl || video.imageUrl || '').replace(/^http:/, 'https:'),
+    note: isSeries ? `${episodes.length} 集` : '',
+    initialEpisodeUrl: currentUrl.href,
+    sources: sourceOptions({ enName: 'qiyi' }, episodes), episodesIncomplete: incomplete,
+  };
 }
 
 function normalize(item) {
@@ -205,6 +274,12 @@ export async function platformShow(id, query) {
 export async function resolvePlatform(value, query) {
   const url = platformUrl(value);
   if (!url) return null;
+  if (['www.iqiyi.com', 'm.iqiyi.com'].includes(url.hostname)) {
+    try {
+      const show = await iqiyiShow(url);
+      if (show) return show;
+    } catch { /* Keep the supplied link playable when platform metadata is unavailable. */ }
+  }
   const coverId = url.hostname === 'v.qq.com' ? url.pathname.match(/\/x\/cover\/([a-zA-Z0-9]+)(?:\/|\.html)/)?.[1] : null;
   if (query) {
     const result = (await searchPlatforms(query)).find(show => show.coverId === coverId || show.sources.some(source => source.episodes.some(episode => episode.url === url.href)));

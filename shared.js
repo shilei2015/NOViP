@@ -100,7 +100,7 @@ function searchKey(value) {
 }
 
 function iconHref(name) {
-  return `./assets/icons.svg?v=20261207.8#i-${name}`;
+  return `./assets/icons.svg?v=20261207.9#i-${name}`;
 }
 
 function icon(name) {
@@ -138,7 +138,8 @@ async function fetchCatalog(path, signal) {
 }
 
 function sourcesFor(show) {
-  return show.sources || [{ id: 'default', name: show.label, kind: 'native', episodes: show.episodes }];
+  const sources = show.sources || [{ id: 'default', name: show.label, kind: 'native', episodes: show.episodes }];
+  return sources.filter(source => source.kind !== 'tencent');
 }
 
 function displayTime(seconds) {
@@ -155,6 +156,7 @@ function playResult(show, { from, category, query } = {}) {
   art.className = 'movie-art';
   if (show.poster) {
     const image = document.createElement('img');
+    image.referrerPolicy = 'no-referrer';
     image.src = show.poster;
     image.alt = '';
     image.loading = 'lazy';
@@ -181,6 +183,7 @@ function recordCard(record, { isContinue = false, favorite = false, from, catego
   const poster = record.poster || episode?.poster || known?.poster;
   if (poster) {
     const image = document.createElement('img');
+    image.referrerPolicy = 'no-referrer';
     image.src = poster;
     image.alt = '';
     item.append(image);
