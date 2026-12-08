@@ -46,7 +46,7 @@ function openLegacyHomePage() {
   } else if (params.has('q')) {
     destination = searchUrl(params.get('q').trim());
   } else if (params.has('category')) {
-    destination = libraryUrl({ category: params.get('category') });
+    destination = searchUrl();
   } else {
     return false;
   }

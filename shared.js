@@ -4,10 +4,7 @@ const isGitHubPages = location.hostname.endsWith('.github.io');
 const catalogOrigin = isGitHubPages ? 'https://novip-web.onrender.com' : location.origin;
 const historyKey = 'pianke.watch.v1';
 const favoritesKey = 'pianke.favorites.v1';
-const categories = {
-  all: '全部', movies: '电影', series: '电视剧', anime: '动漫',
-  variety: '综艺', shorts: '短剧', docs: '纪录片',
-};
+const watchPreviewKey = 'pianke.watch-preview.v1';
 
 function webUrl(value) {
   if (!/^https?:\/\//i.test(value)) return null;
@@ -72,23 +69,16 @@ function setFavorite(record, saved) {
   return writeStorage(favoritesKey, JSON.stringify(favorites));
 }
 
-function libraryUrl({ category } = {}) {
-  const params = new URLSearchParams();
-  if (category && category !== 'all' && Object.hasOwn(categories, category)) params.set('category', category);
-  return `./library.html${params.size ? `?${params}` : ''}`;
-}
-
 function searchUrl(query = '') {
   const params = new URLSearchParams();
   if (query) params.set('q', query);
   return `./search.html${params.size ? `?${params}` : ''}`;
 }
 
-function watchRoute(id, { from, category, query, lookupQuery, grouped } = {}) {
+function watchRoute(id, { from, query, lookupQuery, grouped } = {}) {
   const params = new URLSearchParams();
   if (catalogId(id) || id === 'direct') params.set('id', id);
   if (from) params.set('from', from);
-  if (category && category !== 'all') params.set('category', category);
   if (query) params.set('q', query);
   if (lookupQuery) params.set('lookup', lookupQuery);
   if (grouped) params.set('grouped', '1');
@@ -100,8 +90,35 @@ function searchKey(value) {
   return value.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 }
 
+function readSession(key) {
+  try { return JSON.parse(sessionStorage.getItem(key)); } catch { return null; }
+}
+
+function writeSession(key, value) {
+  try { sessionStorage.setItem(key, JSON.stringify(value)); } catch { /* Navigation still works without storage. */ }
+}
+
+function normalLinkClick(event) {
+  return event.button === 0 && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+function prepareWatch(href, show, refresh = false) {
+  writeSession(watchPreviewKey, { href: new URL(href, location.href).href, back: location.href, show, refresh });
+}
+
+function takeWatchPreview() {
+  const entry = readSession(watchPreviewKey);
+  if (entry?.href !== location.href || document.referrer !== new URL(entry.back).href.split('#')[0]) return null;
+  writeSession(watchPreviewKey, null);
+  return entry;
+}
+
+function keepScroll() {
+  addEventListener('pagehide', () => history.replaceState({ ...history.state, scrollY: window.scrollY }, ''));
+}
+
 function iconHref(name) {
-  return `./assets/icons.svg?v=20261207.10#i-${name}`;
+  return `./assets/icons.svg?v=20261208.5#i-${name}`;
 }
 
 function icon(name) {
@@ -149,10 +166,15 @@ function displayTime(seconds) {
   return `${minutes}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 }
 
-function playResult(show, { from, category, query } = {}) {
+function playResult(show, { from, query, refresh, provisional } = {}) {
   const result = document.createElement('a');
   result.className = 'movie-card';
-  result.href = watchRoute(show.id, { from, category, query, lookupQuery: show.lookupQuery, grouped: show.members?.length > 1 });
+  result.dataset.showId = show.id;
+  const grouped = provisional || show.members?.length > 1;
+  result.href = watchRoute(show.id, { from, query, lookupQuery: grouped ? query : show.lookupQuery, grouped });
+  result.addEventListener('click', event => {
+    if (normalLinkClick(event)) prepareWatch(result.href, show, refresh);
+  });
   const art = document.createElement('span');
   art.className = 'movie-art';
   if (show.poster) {
@@ -180,11 +202,14 @@ function playResult(show, { from, category, query } = {}) {
   return result;
 }
 
-function recordCard(record, { isContinue = false, favorite = false, from, category } = {}) {
+function recordCard(record, { isContinue = false, favorite = false, from } = {}) {
   const known = catalogById.get(record.id) || (mediaTypeFromValue(record.id) && makeDirectShow(new URL(record.id)));
   const item = document.createElement('a');
   item.className = 'history-item';
-  item.href = watchRoute(record.id, { from, category, lookupQuery: record.lookupQuery, grouped: record.grouped });
+  item.href = watchRoute(record.id, { from, lookupQuery: record.lookupQuery, grouped: record.grouped });
+  item.addEventListener('click', event => {
+    if (normalLinkClick(event)) prepareWatch(item.href);
+  });
   const sources = known && sourcesFor(known);
   const source = sources && (sources.find(source => source.id === record.source) || sources[0]);
   const episode = source?.episodes[record.episode];
@@ -203,4 +228,26 @@ function recordCard(record, { isContinue = false, favorite = false, from, catego
   arrow.classList.add('link-icon');
   item.append(linkText(isContinue ? `继续观看 · ${title}` : title, subtitle), arrow);
   return item;
+}
+
+const installButton = document.querySelector('.install-app');
+if (installButton) {
+  let installPrompt;
+  addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    installPrompt = event;
+    installButton.hidden = false;
+  });
+  installButton.addEventListener('click', () => {
+    installButton.hidden = true;
+    installPrompt?.prompt();
+    installPrompt = null;
+  });
+  addEventListener('appinstalled', () => { installButton.hidden = true; });
+}
+
+if ('serviceWorker' in navigator) {
+  addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(error => console.warn('片刻离线页面注册失败', error));
+  }, { once: true });
 }

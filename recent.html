@@ -5,38 +5,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#101619">
   <title>最近观看 · 片刻</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./assets/app-icon-192.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
-  <link rel="stylesheet" href="./styles.css?v=20261207.13">
-  <script src="./catalog.js?v=20261207.10" defer></script>
-  <script src="./shared.js?v=20261207.10" defer></script>
-  <script src="./collection.js?v=20261207.10" defer></script>
+  <link rel="stylesheet" href="./styles.css?v=20261208.5">
+  <script src="./catalog.js?v=20261208.5" defer></script>
+  <script src="./shared.js?v=20261208.5" defer></script>
+  <script src="./collection.js?v=20261208.5" defer></script>
 </head>
-<body>
-  <header class="topbar">
-    <div class="shell topbar-inner">
-      <a class="wordmark" href="./" aria-label="片刻首页">
-        <img class="brand-mark" src="./assets/logo.svg" width="31" height="31" alt="">
-        <span>片刻</span>
-      </a>
-      <nav aria-label="主导航">
-        <a href="./" aria-current="page"><svg><use href="./assets/icons.svg?v=20261207.10#i-history"></use></svg> 最近观看</a>
-        <a href="./search.html"><svg><use href="./assets/icons.svg?v=20261207.10#i-search"></use></svg> 搜片</a>
-        <a href="./library.html"><svg><use href="./assets/icons.svg?v=20261207.10#i-library"></use></svg> 片库</a>
-        <a href="./favorites.html"><svg><use href="./assets/icons.svg?v=20261207.10#i-bookmark"></use></svg> 收藏</a>
-      </nav>
-    </div>
-  </header>
-
+<body class="tab-page">
   <main class="shell">
     <section id="recent-view" class="collection-view" aria-labelledby="recent-heading">
-      <h1 id="recent-heading">最近观看</h1>
+      <header class="page-heading">
+        <h1 id="recent-heading">最近观看</h1>
+        <button class="secondary install-app" type="button" hidden>安装应用</button>
+      </header>
       <div id="history-list" class="history-list"></div>
       <div id="history-empty" class="empty-state" hidden>
-        <span class="empty-icon"><svg><use href="./assets/icons.svg?v=20261207.10#i-history"></use></svg></span>
+        <span class="empty-icon"><svg><use href="./assets/icons.svg?v=20261208.5#i-history"></use></svg></span>
         <p>还没有观看记录</p>
-        <a href="./search.html">去搜片 <svg><use href="./assets/icons.svg?v=20261207.10#i-arrow"></use></svg></a>
+        <a href="./search.html">去搜片 <svg><use href="./assets/icons.svg?v=20261208.5#i-arrow"></use></svg></a>
       </div>
     </section>
   </main>
+
+  <nav class="app-tabs" aria-label="主导航">
+    <a href="./" aria-current="page"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261208.5#i-history"></use></svg><span>最近观看</span></a>
+    <a href="./search.html"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261208.5#i-search"></use></svg><span>搜片</span></a>
+    <a href="./favorites.html"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261208.5#i-bookmark"></use></svg><span>收藏</span></a>
+  </nav>
 </body>
 </html>

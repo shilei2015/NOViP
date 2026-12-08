@@ -1,5 +1,4 @@
 import { createServer } from 'node:http';
-import { createReadStream } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import serve from 'serve-handler';
 import { searchPlatforms, platformShow, resolvePlatform } from './platform-catalog.mjs';
@@ -9,15 +8,6 @@ const root = fileURLToPath(new URL('.', import.meta.url));
 const detailUrl = 'https://api.wsyzy.net/api.php/provide/vod/';
 const suggestUrl = 'https://wsyzy.cc/index.php/ajax/suggest';
 const pagesOrigin = process.env.PAGES_ORIGIN || 'https://shilei2015.github.io';
-const categories = {
-  all: [6, 13, 25, 29, 69, 20],
-  movies: [6, 7, 11],
-  series: [13, 14, 15, 16],
-  anime: [29, 30],
-  variety: [25, 26],
-  shorts: [65, 69, 76],
-  docs: [20],
-};
 const cache = new Map();
 
 function upstream(base, params) {
@@ -67,21 +57,7 @@ function normalize(row) {
   };
 }
 
-async function library(category, page) {
-  const types = Object.hasOwn(categories, category) ? categories[category] : categories.all;
-  const perType = types.length === 1 ? 20 : types.length === 2 ? 10 : types.length < 5 ? 5 : 4;
-  const upstreamPage = Math.ceil(page * perType / 20);
-  const offset = (page - 1) * perType % 20;
-  const responses = await Promise.allSettled(types.map(t => upstream(detailUrl, { ac: 'detail', t, pg: upstreamPage })));
-  const lists = responses.flatMap(response => response.status === 'fulfilled' ? [response.value] : []);
-  if (!lists.length) throw new Error('Catalog unavailable');
-  const rows = lists.flatMap(data => data.list.slice(offset, offset + perType));
-  if (category !== 'all') rows.sort((a, b) => String(b.vod_time).localeCompare(String(a.vod_time)));
-  const shows = rows.map(normalize).filter(Boolean);
-  return { shows, more: lists.some(data => data.list.length > offset + perType || Number(data.pagecount) > upstreamPage) };
-}
-
-async function searchLibrary(query) {
+async function searchCloud(query) {
   const result = await upstream(suggestUrl, { mid: 1, wd: query });
   const ids = result.list.slice(0, 20).map(item => item.id).filter(id => /^\d+$/.test(id));
   if (!ids.length) return [];
@@ -89,9 +65,15 @@ async function searchLibrary(query) {
   return data.list.map(normalize).filter(Boolean);
 }
 
-async function searchCatalog(query) {
-  const results = await Promise.allSettled([searchLibrary(query), searchPlatforms(query)]);
-  if (results.every(result => result.status === 'rejected')) throw new Error('Search unavailable');
+async function searchCatalog(query, onPartial) {
+  const results = await Promise.allSettled([searchCloud, searchPlatforms].map(async search => {
+    const shows = await search(query);
+    if (onPartial && shows.length) {
+      onPartial({ shows: searchResults(shows, query) });
+      onPartial = undefined;
+    }
+    return shows;
+  }));
   const names = ['云片库', '平台搜索'];
   return {
     shows: searchResults(results.flatMap(result => result.status === 'fulfilled' ? result.value : []), query),
@@ -99,14 +81,27 @@ async function searchCatalog(query) {
   };
 }
 
-async function loadShow(id, query) {
-  if (id.startsWith('platform-')) return platformShow(id, query);
+async function streamSearch(res, query) {
+  res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8', 'Cache-Control': 'no-store, no-transform' });
+  res.flushHeaders();
+  const data = await searchCatalog(query, partial => {
+    if (!res.destroyed) res.write(JSON.stringify(partial) + '\n');
+  });
+  if (!res.destroyed) res.end(JSON.stringify({ ...data, complete: true }) + '\n');
+}
+
+async function loadShow(id, query, preview = false) {
+  if (id.startsWith('platform-')) return platformShow(id, query, preview);
   const data = await upstream(detailUrl, { ac: 'detail', ids: id.slice(3) });
   return data.list.map(normalize).find(show => show?.id === id);
 }
 
-async function searchShow(id, query) {
-  if (!query) return loadShow(id, query);
+async function searchShow(id, query, preview = false) {
+  if (!query) return loadShow(id, query, preview);
+  if (preview) {
+    const show = await loadShow(id, query, true);
+    return show && { ...mergeShows([show], query), id, grouped: true };
+  }
   let group;
   try {
     const data = await searchCatalog(query);
@@ -136,35 +131,35 @@ createServer(async (req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') return reply(res, 405, { error: '只支持 GET 和 HEAD。' });
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
+  const preview = url.searchParams.get('preview') === '1';
   if (path.startsWith('/api/')) {
     res.setHeader('Vary', 'Origin');
     if (req.headers.origin === pagesOrigin) res.setHeader('Access-Control-Allow-Origin', pagesOrigin);
   }
   try {
-    if (path === '/api/library') {
-      const page = Math.min(500, Math.max(1, Number.parseInt(url.searchParams.get('page'), 10) || 1));
-      return reply(res, 200, await library(url.searchParams.get('category'), page));
-    }
     if (path === '/api/search') {
       const wd = (url.searchParams.get('q') || '').trim().slice(0, 100);
       if (!wd) return reply(res, 200, { shows: [] });
-      return reply(res, 200, await searchCatalog(wd));
+      if (req.method === 'GET' && url.searchParams.get('stream') === '1') return await streamSearch(res, wd);
+      const data = await searchCatalog(wd);
+      if (data.unavailable.length === 2) throw new Error('Search unavailable');
+      return reply(res, 200, data);
     }
     const searchId = path.match(/^\/api\/search\/show\/(ws-\d{1,10}|platform-[a-zA-Z0-9]{1,40})$/)?.[1];
     if (searchId) {
       const query = (url.searchParams.get('q') || '').trim().slice(0, 100);
-      const show = await searchShow(searchId, query);
+      const show = await searchShow(searchId, query, preview);
       return show ? reply(res, 200, { show }) : reply(res, 404, { error: '找不到这部影片。' });
     }
     const platformId = path.match(/^\/api\/platform\/show\/(platform-[a-zA-Z0-9]{1,40})$/)?.[1];
     if (platformId) {
       const query = (url.searchParams.get('q') || '').trim().slice(0, 100);
-      const show = await platformShow(platformId, query);
+      const show = await platformShow(platformId, query, preview);
       return show ? reply(res, 200, { show }) : reply(res, 404, { error: '找不到这部平台影片。' });
     }
     if (path === '/api/platform/resolve') {
       const query = (url.searchParams.get('q') || '').trim().slice(0, 100);
-      const show = await resolvePlatform(url.searchParams.get('url'), query);
+      const show = await resolvePlatform(url.searchParams.get('url'), query, preview);
       return show ? reply(res, 200, { show }) : reply(res, 400, { error: '无法识别这个平台播放链接。' });
     }
     const id = path.match(/^\/api\/show\/([0-9]{1,10})$/)?.[1];
@@ -173,12 +168,9 @@ createServer(async (req, res) => {
       const show = data.list.map(normalize).find(Boolean);
       return show ? reply(res, 200, { show }) : reply(res, 404, { error: '片库中找不到这部影片。' });
     }
-    if (path === '/vendor/hls.js') {
-      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=86400' });
-      if (req.method === 'HEAD') return res.end();
-      return createReadStream(new URL('./node_modules/hls.js/dist/hls.min.js', import.meta.url)).pipe(res);
-    }
-    if (/^\/(?:|(?:index|watch|recent|favorites|search|library)\.html|styles\.css|(?:app|catalog|collection|search|library|shared)\.js|assets\/[a-zA-Z0-9_.-]+)$/.test(path)) {
+    if (path === '/sw.js') res.setHeader('Cache-Control', 'no-cache');
+    if (path === '/manifest.webmanifest') res.setHeader('Content-Type', 'application/manifest+json');
+    if (/^\/(?:|(?:index|watch|recent|favorites|search|library)\.html|styles\.css|manifest\.webmanifest|(?:sw|app|catalog|collection|search|shared)\.js|assets\/[a-zA-Z0-9_.-]+)$/.test(path)) {
       if (path === '/') req.url = '/index.html';
       return await serve(req, res, { public: root, cleanUrls: false, directoryListing: false });
     }

@@ -292,26 +292,32 @@ async function completeEpisodes(show) {
   return { ...show, sources: sources.length ? sources : show.sources, episodesIncomplete: incomplete };
 }
 
-export async function platformShow(id, query) {
+export async function platformShow(id, query, preview = false) {
   const saved = shows.get(id);
   let show = saved?.until > Date.now() ? await saved.request : null;
   if (!show && query) {
     show = (await searchPlatforms(query)).find(item => item.id === id);
   }
-  if (!show) return null;
+  if (!show || preview) return show;
   return cached(requests, 'show:' + id, () => completeEpisodes(show));
 }
 
-export async function resolvePlatform(value, query) {
+export async function resolvePlatform(value, query, preview = false) {
   const url = platformUrl(value);
   if (!url) return null;
+  const provider = providers.find(item => item.hosts.includes(url.hostname));
+  const coverId = url.hostname === 'v.qq.com' ? url.pathname.match(/\/x\/cover\/([a-zA-Z0-9]+)(?:\/|\.html)/)?.[1] : null;
+  if (preview) {
+    // A Tencent cover URL without a video ID still needs the episode list.
+    if (coverId && !/\/x\/cover\/[^/]+\/[a-zA-Z0-9]{11}\.html$/.test(url.pathname)) return null;
+    return singlePlatformEpisode(url, provider, coverId);
+  }
   if (['www.iqiyi.com', 'm.iqiyi.com'].includes(url.hostname)) {
     try {
       const show = await iqiyiShow(url);
       if (show) return show;
     } catch { /* Keep the supplied link playable when platform metadata is unavailable. */ }
   }
-  const coverId = url.hostname === 'v.qq.com' ? url.pathname.match(/\/x\/cover\/([a-zA-Z0-9]+)(?:\/|\.html)/)?.[1] : null;
   if (query) {
     const result = (await searchPlatforms(query)).find(show => show.coverId === coverId || show.sources.some(source => source.episodes.some(episode => episode.url === url.href)));
     if (result) return platformShow(result.id, query);
@@ -346,7 +352,10 @@ export async function resolvePlatform(value, query) {
       return show;
     });
   }
-  const provider = providers.find(item => item.hosts.includes(url.hostname));
+  return singlePlatformEpisode(url, provider, coverId);
+}
+
+function singlePlatformEpisode(url, provider, coverId) {
   const episodes = [{ title: '正片', url: url.href }];
   return {
     id: url.href, title: provider.name, label: provider.name, coverId,
