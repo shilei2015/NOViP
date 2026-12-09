@@ -77,6 +77,11 @@ function episodePageUrl(show, episode) {
 
 function episodeUrlKey(value) {
   const url = platformUrl(value);
+  if (url && ['v.qq.com', 'm.v.qq.com'].includes(url.hostname)) {
+    const vid = url.pathname.match(/^\/x\/(?:cover\/[a-zA-Z0-9]{5,40}\/|page\/)([a-zA-Z0-9]{11})\.html$/)?.[1] ||
+      url.searchParams.get('vid');
+    if (/^[a-zA-Z0-9]{11}$/.test(vid)) return 'qq:' + vid;
+  }
   if (url && ['www.iqiyi.com', 'm.iqiyi.com'].includes(url.hostname) && /^\/[vwp]_[a-z0-9]+\.html$/i.test(url.pathname)) {
     return 'iqiyi:' + url.pathname;
   }
@@ -179,8 +184,9 @@ function setLoading(loading, label = '正在缓冲…') {
 }
 
 function formatLoadSpeed(bitsPerSecond) {
-  if (bitsPerSecond >= 1_000_000) return `${(bitsPerSecond / 1_000_000).toFixed(1)} Mbps`;
-  return `${Math.max(1, Math.round(bitsPerSecond / 1_000))} kbps`;
+  const kilobytesPerSecond = bitsPerSecond / 8_000;
+  if (kilobytesPerSecond >= 1_000) return `${(kilobytesPerSecond / 1_000).toFixed(1)} MB/s`;
+  return `${Number(kilobytesPerSecond.toFixed(1))} KB/s`;
 }
 
 function renderLoadSpeed() {
@@ -244,6 +250,15 @@ function mountResolver(show, episode) {
   const episodeUrl = episodePageUrl(show, episode);
   const url = new URL(active.source.url);
   url.search = new URLSearchParams({ url: episodeUrl, autoplay: '1' });
+  if (active.source.url === aiboxResolverUrl && active.resumePosition > 0) {
+    // Let the resolver apply the start position before its first play attempt.
+    const start = Math.floor(active.resumePosition);
+    active.resumePosition = start <= 86400 ? start : 0;
+    if (active.resumePosition) {
+      url.searchParams.set('t', active.resumePosition);
+      active.promptForResume = true;
+    }
+  }
   frame.src = url;
   watchSource.href = episodeUrl;
   active.frame = frame;
@@ -346,7 +361,7 @@ async function selectEpisode(show, source, index, { position = 0, play = false, 
   const title = episodeDisplayTitle(episode);
   active = {
     show, source, index, position, resumePosition: position, started: false,
-    lastSaved: 0, lastTimeUpdate: position, shouldPlay: play, openedAt: performance.now(),
+    lastSaved: position, lastTimeUpdate: position, shouldPlay: play, openedAt: performance.now(),
   };
   if (reuse) {
     Object.assign(active, {
@@ -492,7 +507,7 @@ function renderEpisodeOptions(show, source) {
     const text = document.createElement('span');
     const prefix = episode.number || position + 1;
     const title = episodeDisplayTitle(episode);
-    text.textContent = episode.subtitle || /^第\s*\d+\s*集$/.test(title) ? title : `${prefix} · ${title}`;
+    text.textContent = episode.subtitle || /^第\s*\d+\s*集$/.test(title) || episode.vid && !episode.number ? title : `${prefix} · ${title}`;
     button.append(text);
     button.addEventListener('click', () => {
       if (active?.index !== position || source.kind === 'resolver' || video.error) selectEpisode(show, source, position, { play: true });
@@ -561,8 +576,10 @@ window.addEventListener('storage', event => {
 });
 
 function watchSelection(show) {
-  const record = readHistory().find(item => item.id === show.id || show.members?.some(member => member.id === item.id));
-  const saved = readRecords(favoritesKey).find(item => item.id === show.id || show.members?.some(member => member.id === item.id));
+  const showKey = episodeUrlKey(show.id);
+  const matchesShow = item => episodeUrlKey(item.id) === showKey || show.members?.some(member => member.id === item.id);
+  const record = readHistory().find(matchesShow);
+  const saved = readRecords(favoritesKey).find(matchesShow);
   show = { ...show, id: record?.id || saved?.id || show.id };
   const sources = sourcesFor(show);
   const savedSource = record && sources.find(item => item.id === record.source || item.id === 'qq-' + record.source ||
@@ -622,11 +639,20 @@ function updateWatchDetails(details) {
   const { show, source, index } = active;
   const updatedShow = { ...details, id: show.id };
   const sources = sourcesFor(updatedShow);
-  const updatedSource = sources.find(item => item.kind === source.kind && item.url === source.url &&
+  let updatedSource = sources.find(item => item.kind === source.kind && item.url === source.url &&
     (item.id === source.id || (item.originalId || item.id) === (source.originalId || source.id) &&
       (item.ownerId || details.id) === (source.ownerId || show.id)));
   const episodeKey = episode => episodeUrlKey(episodePageUrl(show, episode));
-  const updatedIndex = updatedSource?.episodes.findIndex(episode => episodeKey(episode) === episodeKey(source.episodes[index]));
+  const current = source.episodes[index];
+  let updatedIndex = updatedSource?.episodes.findIndex(episode => episodeKey(episode) === episodeKey(current));
+  if ((updatedSource?.originalId || updatedSource?.id)?.startsWith('qq-') && updatedIndex < 0) {
+    const episodes = [...updatedSource.episodes, {
+      ...current, title: '当前链接', number: undefined,
+    }];
+    updatedIndex = updatedSource.episodes.length;
+    updatedSource = { ...updatedSource, episodes };
+    updatedShow.sources = sources.map(item => item.id === updatedSource.id ? updatedSource : item);
+  }
   if (updatedIndex >= 0) {
     // Preserve the active video/frame and any pending HLS or resolver work.
     const remappedTokens = new Map();
@@ -695,6 +721,7 @@ async function openWatchPage() {
   }
   let detailPath;
   let previewPath;
+  let selection;
   if (platformId || (grouped && assetId)) {
     const route = grouped ? '/api/search/show/' : '/api/platform/show/';
     const params = new URLSearchParams({ q: lookup });
@@ -715,7 +742,7 @@ async function openWatchPage() {
     if (initialShow) {
       const completeGroup = initialShow.members?.length > 1;
       if (grouped || knownShow) initialShow = { ...initialShow, id: knownShow?.id || initialShow.id, grouped, lookupQuery: lookup || initialShow.lookupQuery };
-      const selection = watchSelection(initialShow);
+      selection = watchSelection(initialShow);
       const needsDetails = detailPath && (!preview?.show || selection.missingResume ||
         grouped && !completeGroup || preview.refresh && (grouped || platformId || !id));
       if (!needsDetails || !selection.missingResume) showWatch(selection);
@@ -727,7 +754,7 @@ async function openWatchPage() {
     }
     const { show } = await fetchCatalog(detailPath);
     if (active) updateWatchDetails(show);
-    else showWatch(watchSelection(knownShow ? { ...show, id: knownShow.id } : show));
+    else showWatch(watchSelection({ ...show, id: selection?.show.id || knownShow?.id || show.id }));
   } catch {
     if (active) {
       active.show.sourceWarning = '部分片源或选集暂时无法加载，已保留当前播放。';
@@ -1046,7 +1073,7 @@ progress.addEventListener('pointercancel', () => {
   renderProgress();
 });
 
-// The resolver's public host protocol exposes status, seek, episodes and panels.
+// The resolver's host protocol exposes status, episodes and panels.
 // Playback and speed stay with its own UI until it exposes those commands.
 function requestResolverStatus() {
   if (active?.source.url !== aiboxResolverUrl || document.hidden) return;
@@ -1084,6 +1111,9 @@ function receiveResolverStatus(data) {
       episodeChanged = true;
       active.index = index;
       active.position = 0;
+      active.resumePosition = 0;
+      active.lastSaved = 0;
+      active.promptForResume = false;
       active.started = false;
       active.finished = false;
       episodeRange = Math.floor(index / episodesPerRange);
@@ -1101,17 +1131,28 @@ function receiveResolverStatus(data) {
   if (current?.next_episode_token) active.resolverTokens.set(active.index + 1, current.next_episode_token);
   if (current?.previous_episode_token) active.resolverTokens.set(active.index - 1, current.previous_episode_token);
   const state = data.playback || data;
-  if (Number.isFinite(state.position)) active.position = Math.max(0, state.position);
   if (Number.isFinite(state.duration)) active.duration = state.duration;
-  if (active.resumePosition > 0 && active.duration > active.resumePosition) {
-    active.frame.contentWindow?.postMessage({
-      source: 'yingji-host', version: 1, type: 'playerseek', position: active.resumePosition,
-    }, new URL(active.frame.src).origin);
+  if (active.resumePosition > 0) {
+    const reached = Number.isFinite(state.position) && state.position >= active.resumePosition - 1;
+    const pastEnd = active.duration > 0 && active.resumePosition >= active.duration;
+    const playingEarlier = state.paused === false && state.position >= 10;
+    if (!reached && !pastEnd && !playingEarlier) return;
     active.resumePosition = 0;
   }
+  if (Number.isFinite(state.position)) active.position = Math.max(0, state.position);
   if (state.paused === false && !state.ended) {
     active.started = true;
     setLoading(false);
+    if (active.resumePromptShown) showPlayerMessage('');
+    active.promptForResume = false;
+    active.resumePromptShown = false;
+  } else if (active.promptForResume && state.paused && !state.ended && active.duration > 0 &&
+      !document.hidden && !active.resumePromptShown) {
+    active.resumePausedAt ??= performance.now();
+    if (performance.now() - active.resumePausedAt >= 1500) {
+      showPlayerMessage('点画面内的播放键，接着上次的位置看。');
+      active.resumePromptShown = true;
+    }
   }
   if (active.started) saveProgress(episodeChanged);
   if (data.type === 'ended' && data.ended === true && active.started) finishEpisode();

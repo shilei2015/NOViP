@@ -3,13 +3,6 @@ const queryInput = byId('query');
 const searchResults = byId('search-results');
 const platformMenuButton = byId('platform-menu-button');
 const platformMenu = byId('platform-menu');
-const platformBrowser = byId('platform-browser');
-const platformFrame = byId('platform-frame');
-const platformOpenExternal = byId('platform-open-external');
-const platformHandoffButton = byId('platform-handoff-button');
-const platformUrlForm = byId('platform-url-form');
-const platformUrlInput = byId('platform-url');
-const platformHandoffStatus = byId('platform-handoff-status');
 const platforms = [
   { key: 'tencent', name: '腾讯视频', icon: '腾', domain: 'qq.com', home: 'https://v.qq.com/' },
   { key: 'iqiyi', name: '爱奇艺', icon: '爱', domain: 'iqiyi.com', home: 'https://www.iqiyi.com/' },
@@ -22,45 +15,22 @@ const searchSnapshotKey = 'pianke.search-results.v1';
 
 function renderPlatformMenu() {
   platformMenu.replaceChildren(...platforms.map(platform => {
-    const button = document.createElement('button');
-    button.className = 'platform-menu-item';
-    button.type = 'button';
+    const link = document.createElement('a');
+    link.className = 'platform-menu-item';
+    link.href = platform.home;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
     const badge = document.createElement('span');
     badge.className = 'source-badge';
     badge.dataset.platform = platform.key;
     badge.textContent = platform.icon;
-    button.append(badge, linkText(platform.name, '打开平台主页'));
-    button.addEventListener('click', () => openPlatform(platform));
-    return button;
+    link.append(badge, linkText(platform.name, '在新标签打开'));
+    link.addEventListener('click', () => {
+      platformMenu.hidden = true;
+      platformMenuButton.setAttribute('aria-expanded', 'false');
+    });
+    return link;
   }));
-}
-
-function openPlatform(platform) {
-  byId('platform-browser-title').textContent = platform.name;
-  platformOpenExternal.href = platform.home;
-  platformFrame.title = `${platform.name}主页`;
-  platformFrame.src = platform.home;
-  platformUrlInput.value = '';
-  platformUrlForm.hidden = true;
-  platformHandoffStatus.hidden = true;
-  platformMenu.hidden = true;
-  platformMenuButton.setAttribute('aria-expanded', 'false');
-  platformBrowser.showModal();
-}
-
-function sendPlatformLinkToSearch(value) {
-  const url = webUrl(value.trim());
-  if (!url || !platformUrl(url.href)) {
-    platformHandoffStatus.textContent = '请粘贴支持平台的播放页链接。';
-    platformHandoffStatus.hidden = false;
-    platformUrlInput.focus();
-    return;
-  }
-  const query = url.href;
-  platformBrowser.close();
-  queryInput.value = query;
-  history.replaceState(null, '', searchUrl(query));
-  search(query, { submit: true });
 }
 
 platformMenuButton.addEventListener('click', () => {
@@ -74,29 +44,6 @@ document.addEventListener('click', event => {
   platformMenu.hidden = true;
   platformMenuButton.setAttribute('aria-expanded', 'false');
 });
-byId('platform-browser-close').addEventListener('click', () => platformBrowser.close());
-platformBrowser.addEventListener('click', event => {
-  if (event.target === platformBrowser) platformBrowser.close();
-});
-platformBrowser.addEventListener('close', () => { platformFrame.src = 'about:blank'; });
-platformHandoffButton.addEventListener('click', () => {
-  try {
-    const url = platformFrame.contentWindow.location.href;
-    if (url !== 'about:blank' && platformUrl(url)) {
-      sendPlatformLinkToSearch(url);
-      return;
-    }
-  } catch { /* Platform pages are cross-origin and protect their current URL. */ }
-  platformUrlForm.hidden = false;
-  platformHandoffStatus.textContent = '浏览器会隔离平台页面，无法自动读取地址。请先在平台打开要看的影片，复制播放页网址，再粘贴到这里。';
-  platformHandoffStatus.hidden = false;
-  platformUrlInput.focus();
-});
-platformUrlForm.addEventListener('submit', event => {
-  event.preventDefault();
-  sendPlatformLinkToSearch(platformUrlInput.value);
-});
-
 async function searchCatalog(query, signal, onPartial) {
   const url = new URL('/api/search', catalogOrigin);
   url.search = new URLSearchParams({ q: query, stream: '1' });
@@ -212,6 +159,10 @@ async function search(query, { submit = false, resume } = {}) {
       showResults({ heading, shows: [show], refresh });
     } catch {
       if (request.signal.aborted) return;
+      if (submit) {
+        location.assign(url.href);
+        return;
+      }
       showResults({ heading, message: '暂时无法读取播放列表，可打开原网页观看。',
         links: [{ url: url.href, title: url.hostname, description: '打开原网页' }] });
     }
@@ -219,6 +170,10 @@ async function search(query, { submit = false, resume } = {}) {
   }
   if (url) {
     const platform = platforms.find(item => url.hostname === item.domain || url.hostname.endsWith(`.${item.domain}`));
+    if (submit) {
+      location.assign(url.href);
+      return;
+    }
     showResults({ heading: '视频链接', message: '打开原网页观看',
       links: [{ url: url.href, title: platform?.name || url.hostname, description: url.hostname, platform }] });
     return;
@@ -260,19 +215,23 @@ searchForm.addEventListener('submit', event => {
   event.preventDefault();
   queryInput.blur();
   const query = queryInput.value.trim();
-  if (!mediaTypeFromValue(query)) history.replaceState(null, '', searchUrl(query));
+  history.replaceState(history.state, '', searchUrl(query));
   search(query, { submit: true });
 });
 queryInput.addEventListener('input', () => {
-  if (queryInput.value.trim()) return;
-  history.replaceState(null, '', searchUrl());
-  search('');
+  const query = queryInput.value.trim();
+  history.replaceState(history.state, '', searchUrl(query));
+  if (!query) search('');
 });
 
-const initialQuery = (new URLSearchParams(location.search).get('q') || '').trim();
+const initialParams = new URLSearchParams(location.search);
+const initialQuery = (initialParams.get('q') || '').trim();
 queryInput.value = initialQuery;
 const snapshot = readSession(searchSnapshotKey);
-if (initialQuery && snapshot?.query === initialQuery && performance.getEntriesByType('navigation')[0]?.type === 'back_forward') {
+if (initialQuery && initialParams.get('auto') === '1') {
+  history.replaceState(null, '', searchUrl(initialQuery));
+  search(initialQuery, { submit: true });
+} else if (initialQuery && snapshot?.query === initialQuery && performance.getEntriesByType('navigation')[0]?.type === 'back_forward') {
   renderSearchResults(initialQuery, snapshot.result);
   window.scrollTo(0, history.state?.scrollY || 0);
   if (snapshot.pending) search(initialQuery, { resume: snapshot.result });

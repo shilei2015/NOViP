@@ -12,6 +12,13 @@ const providers = [
 ];
 const requests = new Map();
 const shows = new Map();
+const tencentCoverPath = /^\/x\/cover\/([a-zA-Z0-9]{5,40})(?:\/([a-zA-Z0-9]{11}))?\.html$/;
+const tencentVideoPath = /^\/x\/page\/([a-zA-Z0-9]{11})\.html$/;
+
+function tencentPage(coverId, vid) {
+  const path = coverId ? `/x/cover/${coverId}${vid ? '/' + vid : ''}` : `/x/page/${vid}`;
+  return new URL(`https://v.qq.com${path}.html`);
+}
 
 function cached(map, key, load) {
   const saved = map.get(key);
@@ -56,6 +63,16 @@ export function platformUrl(value) {
     if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port) return null;
     if (!providers.some(provider => provider.hosts.includes(url.hostname))) return null;
     url.protocol = 'https:';
+    if (url.hostname === 'v.qq.com' || url.hostname === 'm.v.qq.com') {
+      const cover = url.pathname.match(tencentCoverPath);
+      const mobile = url.hostname === 'm.v.qq.com' && ['/x/m/play', '/play.html'].includes(url.pathname);
+      const cid = mobile ? url.searchParams.get('cid') : '';
+      const video = url.searchParams.get('vid');
+      const coverId = cover?.[1] || (/^[a-zA-Z0-9]{5,40}$/.test(cid) ? cid : '');
+      const vid = cover?.[2] || url.pathname.match(tencentVideoPath)?.[1] ||
+        ((mobile || cover) && /^[a-zA-Z0-9]{11}$/.test(video) ? video : '');
+      if (coverId || vid) return tencentPage(coverId, vid);
+    }
     if (url.hostname === 'm.youku.com') {
       const video = url.pathname.match(/\/(?:alipay_video|video|v_show)\/(id_[a-zA-Z0-9=]+\.html)$/)?.[1];
       if (video) {
@@ -79,9 +96,20 @@ function episodeList(site) {
     if (!url) return [];
     const vid = url.hostname === 'v.qq.com' ? url.pathname.match(/\/([a-zA-Z0-9]{11})\.html$/)?.[1] : undefined;
     const title = plainText(item.title) || '正片';
-    const number = Number((title.match(/第\s*(\d+)\s*集/) || title.match(/^(\d+)(?:\s|$)/))?.[1]) || index + 1;
-    return [{ title, url: url.href, vid, poster: item.imgUrl || '', number }];
+    const number = Number((title.match(/第\s*(\d+)\s*集/) || title.match(/^(\d+)(?:\s|$)/))?.[1]);
+    return [{ title, url: url.href, vid, poster: item.imgUrl || '',
+      number: number || (vid ? undefined : index + 1), duration: Number(item.duration) || 0 }];
   });
+}
+
+function distinctTencentEpisodes(episodes) {
+  const byEpisode = new Map();
+  for (const episode of episodes) {
+    const key = episode.number || episode.url;
+    const saved = byEpisode.get(key);
+    if (!saved || episode.duration > saved.duration) byEpisode.set(key, episode);
+  }
+  return [...byEpisode.values()].sort((a, b) => (a.number || Infinity) - (b.number || Infinity));
 }
 
 function bilibiliEpisodeId(episode) {
@@ -108,6 +136,7 @@ function sourceOptions(site, episodes) {
   const provider = providers.find(item => item.hosts.includes(new URL(episodes[0].url).hostname));
   const name = provider?.name || plainText(site.showName);
   const id = provider?.id || site.enName;
+  if (id === 'qq') episodes = distinctTencentEpisodes(episodes);
   return [
     { id: id + '-aibox', name: name + ' · 臻享解析', kind: 'resolver', url: 'https://aibox.eu.org/', episodes },
     { id: id + '-789', name: name + ' · 789 解析', kind: 'resolver', url: 'https://jiexi.789jiexi.com/', episodes },
@@ -244,7 +273,7 @@ async function loadEpisodes(id, site, pageNum, scene = 3) {
     id: id.replace(/^platform-/, ''), scene, pageContext: '', themeType: '0',
   });
   const result = data.normalList?.itemList?.[0]?.videoInfo?.firstBlockSites?.[0];
-  return result ? episodeList(result) : [];
+  return { episodes: result ? episodeList(result) : [], total: Number(result?.totalEpisode) || 0 };
 }
 
 async function completeEpisodes(show) {
@@ -257,26 +286,34 @@ async function completeEpisodes(show) {
   for (const site of show.platformSites) {
     const existing = show.sources.find(source => source.id === site.sourceId);
     if (!existing) continue;
+    const tencent = existing.id === 'qq-aibox';
     const episodes = new Map(existing.episodes.map(episode => [episode.url, episode]));
-    if (episodes.size < site.total) {
+    let total = site.total;
+    if (episodes.size < total || tencent && total > 1) {
       try {
-        for (const episode of await loadEpisodes(show.id, site.id, 0, 8)) episodes.set(episode.url, episode);
+        const first = await loadEpisodes(show.id, site.id, 0, 8);
+        if (tencent) total = Math.max(total, first.total);
+        for (const episode of first.episodes) episodes.set(episode.url, episode);
       } catch { incomplete = true; }
     }
-    // The search page includes the first episodes. Its continuation pages contain ten episodes each.
-    const pages = Math.ceil(Math.max(0, site.total - 5) / 10);
-    for (let start = 0; episodes.size < site.total && start < pages; start += 4) {
+    // The continuation skips the first five rows and returns ten rows per page.
+    let pages = Math.ceil(Math.max(0, total - 5) / 10);
+    for (let start = 0; start < pages && (tencent || episodes.size < total); start += 4) {
       const batch = Array.from({ length: Math.min(4, pages - start) }, (_, index) => start + index);
       const results = await Promise.allSettled(batch.map(page => loadEpisodes(show.id, site.id, page)));
       let added = 0;
       for (const result of results) {
         if (result.status !== 'fulfilled') { incomplete = true; continue; }
-        for (const episode of result.value) {
+        if (tencent && result.value.total) {
+          total = Math.max(total, result.value.total + 5);
+          pages = Math.ceil((total - 5) / 10);
+        }
+        for (const episode of result.value.episodes) {
           if (!episodes.has(episode.url)) added++;
           episodes.set(episode.url, episode);
         }
       }
-      if (!added) break;
+      if (!added && !tencent) break;
     }
     let ordered = [...episodes.values()].sort((a, b) => a.number - b.number);
     if (existing === bilibiliSource && bilibiliTitles) {
@@ -287,7 +324,7 @@ async function completeEpisodes(show) {
       });
     }
     sources.push(...sourceOptions({ enName: site.id }, ordered));
-    if (ordered.length < site.total) incomplete = true;
+    if (episodes.size < total) incomplete = true;
   }
   return { ...show, sources: sources.length ? sources : show.sources, episodesIncomplete: incomplete };
 }
@@ -306,10 +343,12 @@ export async function resolvePlatform(value, query, preview = false) {
   const url = platformUrl(value);
   if (!url) return null;
   const provider = providers.find(item => item.hosts.includes(url.hostname));
-  const coverId = url.hostname === 'v.qq.com' ? url.pathname.match(/\/x\/cover\/([a-zA-Z0-9]+)(?:\/|\.html)/)?.[1] : null;
+  const cover = provider.id === 'qq' && url.pathname.match(tencentCoverPath);
+  const vid = cover?.[2] || (provider.id === 'qq' && url.pathname.match(tencentVideoPath)?.[1]);
+  let coverId = cover?.[1];
   if (preview) {
     // A Tencent cover URL without a video ID still needs the episode list.
-    if (coverId && !/\/x\/cover\/[^/]+\/[a-zA-Z0-9]{11}\.html$/.test(url.pathname)) return null;
+    if (coverId && !vid) return null;
     return singlePlatformEpisode(url, provider, coverId);
   }
   if (['www.iqiyi.com', 'm.iqiyi.com'].includes(url.hostname)) {
@@ -318,12 +357,19 @@ export async function resolvePlatform(value, query, preview = false) {
       if (show) return show;
     } catch { /* Keep the supplied link playable when platform metadata is unavailable. */ }
   }
-  if (query) {
-    const result = (await searchPlatforms(query)).find(show => show.coverId === coverId || show.sources.some(source => source.episodes.some(episode => episode.url === url.href)));
-    if (result) return platformShow(result.id, query);
+  if (vid && !coverId) {
+    try { coverId = await tencentVideoCover(vid); } catch { /* Keep the supplied link playable. */ }
+  }
+  if (query && !platformUrl(query)) {
+    let result;
+    try {
+      result = (await searchPlatforms(query)).find(show => coverId && show.coverId === coverId ||
+        show.sources.some(source => source.episodes.some(episode => episode.url === url.href)));
+    } catch { /* Continue with the cover metadata when platform search fails. */ }
+    if (result) return withTencentEpisode(await platformShow(result.id, query), coverId, vid);
   }
   if (coverId) {
-    return cached(requests, 'cover:' + coverId, async () => {
+    const show = await cached(requests, 'cover:' + coverId, async () => {
       const response = await fetch('https://node.video.qq.com/x/api/float_vinfo2?' + new URLSearchParams({ cid: coverId }), {
         headers: { Referer: 'https://v.qq.com/', 'User-Agent': 'Mozilla/5.0' },
         signal: AbortSignal.timeout(8500),
@@ -335,7 +381,7 @@ export async function resolvePlatform(value, query, preview = false) {
       let result;
       try { result = (await searchPlatforms(title)).find(show => show.coverId === coverId); } catch { /* Cover metadata also carries the full video list. */ }
       if (result) return platformShow(result.id, title);
-      const details = await loadEpisodes('platform-' + coverId, 'qq', 0, 8);
+      const { episodes: details } = await loadEpisodes('platform-' + coverId, 'qq', 0, 8).catch(() => ({ episodes: [] }));
       const byVid = new Map(details.map(episode => [episode.vid, episode]));
       const episodes = cover.video_ids.filter(vid => /^[a-zA-Z0-9]{11}$/.test(vid)).map((vid, index) => ({
         title: `第 ${index + 1} 集`, number: index + 1,
@@ -351,8 +397,35 @@ export async function resolvePlatform(value, query, preview = false) {
       shows.set(show.id, { until: Date.now() + 180_000, request: Promise.resolve(show) });
       return show;
     });
+    return withTencentEpisode(show, coverId, vid);
   }
   return singlePlatformEpisode(url, provider, coverId);
+}
+
+function tencentVideoCover(vid) {
+  return cached(requests, 'qq-cover-by-vid:' + vid, async () => {
+    const page = new URL('https://m.v.qq.com/x/m/play');
+    page.searchParams.set('vid', vid);
+    const response = await fetch(page, {
+      headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(8500),
+    });
+    if (!response.ok) throw new Error('Tencent video metadata unavailable');
+    const html = await response.text();
+    const canonical = html.match(/<link\s+rel="canonical"\s+href="([^"]+)"/i)?.[1];
+    const ids = platformUrl(canonical?.replaceAll('&amp;', '&'))?.pathname.match(tencentCoverPath);
+    if (ids?.[2] !== vid) throw new Error('Tencent video cover unavailable');
+    return ids[1];
+  });
+}
+
+function withTencentEpisode(show, coverId, vid) {
+  if (!show || !coverId || !vid) return show;
+  const initialEpisodeUrl = tencentPage(coverId, vid).href;
+  const sources = show.sources.map(source => {
+    if (!source.id.startsWith('qq-') || source.episodes.some(episode => episode.vid === vid || episode.url === initialEpisodeUrl)) return source;
+    return { ...source, episodes: [...source.episodes, { title: '当前链接', url: initialEpisodeUrl, vid }] };
+  });
+  return { ...show, initialEpisodeUrl, sources };
 }
 
 function singlePlatformEpisode(url, provider, coverId) {

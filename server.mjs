@@ -170,7 +170,7 @@ createServer(async (req, res) => {
     }
     if (path === '/sw.js') res.setHeader('Cache-Control', 'no-cache');
     if (path === '/manifest.webmanifest') res.setHeader('Content-Type', 'application/manifest+json');
-    if (/^\/(?:|(?:index|watch|recent|favorites|search|library)\.html|styles\.css|manifest\.webmanifest|(?:sw|app|catalog|collection|search|shared)\.js|assets\/[a-zA-Z0-9_.-]+)$/.test(path)) {
+    if (/^\/(?:|(?:index|watch|recent|favorites|search|library|receive)\.html|styles\.css|manifest\.webmanifest|(?:sw|app|catalog|collection|search|share|shared)\.js|assets\/[a-zA-Z0-9_.-]+)$/.test(path)) {
       if (path === '/') req.url = '/index.html';
       return await serve(req, res, { public: root, cleanUrls: false, directoryListing: false });
     }
