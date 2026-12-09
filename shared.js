@@ -118,7 +118,7 @@ function keepScroll() {
 }
 
 function iconHref(name) {
-  return `./assets/icons.svg?v=20261209.1#i-${name}`;
+  return `./assets/icons.svg?v=20261209.2#i-${name}`;
 }
 
 function icon(name) {

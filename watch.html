@@ -9,15 +9,15 @@
   <link rel="apple-touch-icon" href="./assets/app-icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
-  <link rel="stylesheet" href="./styles.css?v=20261209.1">
-  <script src="./catalog.js?v=20261209.1" defer></script>
-  <script src="./shared.js?v=20261209.1" defer></script>
-  <script src="./app.js?v=20261209.1" defer></script>
+  <link rel="stylesheet" href="./styles.css?v=20261209.2">
+  <script src="./catalog.js?v=20261209.2" defer></script>
+  <script src="./shared.js?v=20261209.2" defer></script>
+  <script src="./app.js?v=20261209.2" defer></script>
 </head>
 <body class="watch-screen">
   <main class="watch-page">
     <header class="shell watch-header">
-      <a id="watch-back" class="back-link" href="./"><svg><use href="./assets/icons.svg?v=20261209.1#i-back"></use></svg> <span>返回最近观看</span></a>
+      <a id="watch-back" class="back-link" href="./"><svg><use href="./assets/icons.svg?v=20261209.2#i-back"></use></svg> <span>返回最近观看</span></a>
     </header>
     <p id="watch-status" class="shell result-message" role="status">正在加载影片…</p>
     <section id="watch-view" class="watch-view" hidden aria-labelledby="watch-title">
@@ -27,11 +27,11 @@
             <div id="native-player"><video id="video" playsinline preload="auto"></video></div>
             <div class="embed-player" id="embed-player" hidden></div>
             <div class="play-surface" id="play-surface" aria-label="播放画面，双击播放或暂停，横向拖动调整进度"></div>
-            <button type="button" class="big-play" id="big-play" aria-label="播放"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.1#i-play"></use></svg></button>
+            <button type="button" class="big-play" id="big-play" aria-label="播放"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.2#i-play"></use></svg></button>
             <div class="player-top"><span id="player-title"></span><span class="load-speed" id="load-speed">加载速度 —</span></div>
             <div class="player-loading" id="player-loading" role="status" hidden><span class="loading-spinner" aria-hidden="true"></span><span id="loading-label">正在加载…</span></div>
             <output class="seek-preview" id="seek-preview" aria-live="off" hidden></output>
-            <span class="speed-indicator" id="speed-indicator" hidden><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.1#i-fast"></use></svg> 3×</span>
+            <span class="speed-indicator" id="speed-indicator" hidden><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.2#i-fast"></use></svg> 3×</span>
           </div>
           <div class="player-controls" id="player-controls">
             <div class="player-progress" id="player-progress">
@@ -41,15 +41,15 @@
               <span id="time" aria-label="播放时间">0:00 / –:––</span>
             </div>
             <div class="player-toolbar">
-              <button type="button" id="toggle-play" aria-label="播放" title="播放"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.1#i-play"></use></svg></button>
-              <button type="button" id="next-episode" aria-label="下一集" title="下一集" disabled><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.1#i-next"></use></svg><span id="next-episode-label" hidden>下一集</span></button>
+              <button type="button" id="toggle-play" aria-label="播放" title="播放"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.2#i-play"></use></svg></button>
+              <button type="button" id="next-episode" aria-label="下一集" title="下一集" disabled><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.2#i-next"></use></svg><span id="next-episode-label" hidden>下一集</span></button>
               <div class="player-actions">
                 <button type="button" id="playback-rate" aria-label="选择倍速" aria-expanded="false" aria-controls="rate-panel">1×</button>
                 <button type="button" id="quality-button" aria-label="选择清晰度" aria-expanded="false" aria-controls="quality-panel">清晰度</button>
                 <button type="button" id="choose-episode" aria-label="选集" aria-expanded="false" aria-controls="player-episodes" hidden>选集</button>
-                <button type="button" id="retry-source" aria-label="重试片源" title="重试片源"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.1#i-retry"></use></svg></button>
-                <a id="watch-source" target="_blank" rel="noopener noreferrer" aria-label="去腾讯视频观看" title="去腾讯视频观看" hidden><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.1#i-external"></use></svg></a>
-                <button type="button" id="fullscreen" aria-label="全屏" title="全屏"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.1#i-screen"></use></svg></button>
+                <button type="button" id="retry-source" aria-label="重试片源" title="重试片源"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.2#i-retry"></use></svg></button>
+                <a id="watch-source" target="_blank" rel="noopener noreferrer" aria-label="去腾讯视频观看" title="去腾讯视频观看" hidden><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.2#i-external"></use></svg></a>
+                <button type="button" id="fullscreen" aria-label="全屏" title="全屏"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.2#i-screen"></use></svg></button>
               </div>
             </div>
           </div>
@@ -68,7 +68,7 @@
             <div class="watch-heading">
               <div><h1 id="watch-title"></h1><span id="watch-source-label"></span></div>
               <button type="button" class="secondary favorite-toggle" id="favorite-toggle" aria-label="收藏" aria-pressed="false">
-                <svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.1#i-bookmark"></use></svg><span>收藏</span>
+                <svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.2#i-bookmark"></use></svg><span>收藏</span>
               </button>
             </div>
             <p id="favorite-status" class="result-message" role="status" hidden>浏览器暂时无法保存收藏。</p>
@@ -89,7 +89,7 @@
             </div>
             <div id="episode-ranges" class="episode-ranges" role="group" aria-label="集数范围" hidden></div>
             <div id="episodes" class="episodes"></div>
-            <a id="more-episodes" class="more-episodes" target="_blank" rel="noopener noreferrer" hidden><span></span><svg><use href="./assets/icons.svg?v=20261209.1#i-external"></use></svg></a>
+            <a id="more-episodes" class="more-episodes" target="_blank" rel="noopener noreferrer" hidden><span></span><svg><use href="./assets/icons.svg?v=20261209.2#i-external"></use></svg></a>
           </aside>
         </div>
       </div>

@@ -88,7 +88,7 @@ platformHandoffButton.addEventListener('click', () => {
     }
   } catch { /* Platform pages are cross-origin and protect their current URL. */ }
   platformUrlForm.hidden = false;
-  platformHandoffStatus.textContent = '浏览器限制应用读取平台地址，请复制当前播放页链接并粘贴到这里。';
+  platformHandoffStatus.textContent = '浏览器会隔离平台页面，无法自动读取地址。请先在平台打开要看的影片，复制播放页网址，再粘贴到这里。';
   platformHandoffStatus.hidden = false;
   platformUrlInput.focus();
 });
