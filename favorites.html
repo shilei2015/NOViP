@@ -9,10 +9,10 @@
   <link rel="apple-touch-icon" href="./assets/app-icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
-  <link rel="stylesheet" href="./styles.css?v=20261209.9">
-  <script src="./catalog.js?v=20261209.9" defer></script>
-  <script src="./shared.js?v=20261209.9" defer></script>
-  <script src="./collection.js?v=20261209.9" defer></script>
+  <link rel="stylesheet" href="./styles.css?v=20261209.11">
+  <script src="./catalog.js?v=20261209.11" defer></script>
+  <script src="./shared.js?v=20261209.11" defer></script>
+  <script src="./collection.js?v=20261209.11" defer></script>
 </head>
 <body class="tab-page">
 
@@ -20,22 +20,30 @@
     <section class="collection-view" aria-labelledby="favorites-heading">
       <header class="page-heading">
         <h1 id="favorites-heading">我的收藏</h1>
-        <button class="secondary install-app" type="button" hidden>安装应用</button>
+        <div class="page-actions">
+          <button class="secondary install-app" type="button" hidden>安装应用</button>
+          <button id="manage-records" class="secondary" type="button" aria-expanded="false" aria-controls="record-actions" hidden>管理</button>
+        </div>
       </header>
-      <p id="favorites-status" class="result-message" role="status" hidden></p>
+      <div id="record-actions" class="record-actions" hidden>
+        <label class="record-select-all"><input id="select-all-records" type="checkbox">全选</label>
+        <span id="record-count" role="status"></span>
+        <button id="remove-records" class="secondary record-remove" type="button" disabled>取消收藏</button>
+      </div>
+      <p id="record-status" class="result-message" role="status" hidden></p>
       <div id="favorites-list" class="history-list"></div>
       <div id="favorites-empty" class="empty-state" hidden>
-        <span class="empty-icon"><svg><use href="./assets/icons.svg?v=20261209.9#i-bookmark"></use></svg></span>
+        <span class="empty-icon"><svg><use href="./assets/icons.svg?v=20261209.11#i-bookmark"></use></svg></span>
         <p>还没有收藏影片</p>
-        <a href="./search.html">去搜片 <svg><use href="./assets/icons.svg?v=20261209.9#i-arrow"></use></svg></a>
+        <a href="./search.html">去搜片 <svg><use href="./assets/icons.svg?v=20261209.11#i-arrow"></use></svg></a>
       </div>
     </section>
   </main>
 
   <nav class="app-tabs" aria-label="主导航">
-    <a href="./" aria-label="最近观看"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.9#i-history"></use></svg></a>
-    <a href="./search.html" aria-label="搜片"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.9#i-search"></use></svg></a>
-    <a href="./favorites.html" aria-current="page" aria-label="收藏"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.9#i-bookmark"></use></svg></a>
+    <a href="./" aria-label="最近观看"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.11#i-history"></use></svg></a>
+    <a href="./search.html" aria-label="搜片"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.11#i-search"></use></svg></a>
+    <a href="./favorites.html" aria-current="page" aria-label="收藏"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.11#i-bookmark"></use></svg></a>
   </nav>
 </body>
 </html>

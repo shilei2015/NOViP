@@ -32,8 +32,14 @@ function platformUrl(value) {
   const url = typeof value === 'string' ? webUrl(value) : null;
   if (!url || url.port) return null;
   const hosts = ['v.qq.com', 'm.v.qq.com', 'www.iqiyi.com', 'm.iqiyi.com', 'v.youku.com', 'm.youku.com',
-    'www.bilibili.com', 'm.bilibili.com', 'www.mgtv.com', 'm.mgtv.com', 'www.le.com', 'tv.sohu.com'];
+    'www.bilibili.com', 'm.bilibili.com', 'b23.tv', 'www.mgtv.com', 'm.mgtv.com',
+    'www.le.com', 'm.le.com', 'tv.sohu.com', 'm.tv.sohu.com'];
   return hosts.includes(url.hostname) && url.pathname !== '/' ? url : null;
+}
+
+function extractSharedUrl(value) {
+  const match = value?.match(/https?:\/\/[^\s<>"']+/iu);
+  return match?.[0].replace(/[.,!?;:，。！？；：、）》】]+$/u, '') || '';
 }
 
 function catalogId(id) {
@@ -118,7 +124,7 @@ function keepScroll() {
 }
 
 function iconHref(name) {
-  return `./assets/icons.svg?v=20261209.9#i-${name}`;
+  return `./assets/icons.svg?v=20261209.11#i-${name}`;
 }
 
 function icon(name) {
@@ -157,7 +163,8 @@ async function fetchCatalog(path, signal) {
 
 function sourcesFor(show) {
   const sources = show.sources || [{ id: 'default', name: show.label, kind: 'native', episodes: show.episodes }];
-  return sources.filter(source => source.kind !== 'tencent');
+  // Search previews can still contain discontinued sources from storage or an older API.
+  return sources.filter(source => source.kind !== 'tencent' && !/(?:^|[-:])789$/.test(source.id));
 }
 
 function displayTime(seconds) {
@@ -202,14 +209,16 @@ function playResult(show, { from, query, refresh, provisional } = {}) {
   return result;
 }
 
-function recordCard(record, { isContinue = false, favorite = false, from } = {}) {
+function recordCard(record, { isContinue = false, favorite = false, from, selectable = false } = {}) {
   const known = catalogById.get(record.id) || (mediaTypeFromValue(record.id) && makeDirectShow(new URL(record.id)));
-  const item = document.createElement('a');
+  const item = document.createElement(selectable ? 'label' : 'a');
   item.className = 'history-item';
-  item.href = watchRoute(record.id, { from, lookupQuery: record.lookupQuery, grouped: record.grouped });
-  item.addEventListener('click', event => {
-    if (normalLinkClick(event)) prepareWatch(item.href);
-  });
+  if (!selectable) {
+    item.href = watchRoute(record.id, { from, lookupQuery: record.lookupQuery, grouped: record.grouped });
+    item.addEventListener('click', event => {
+      if (normalLinkClick(event)) prepareWatch(item.href);
+    });
+  }
   const sources = known && sourcesFor(known);
   const source = sources && (sources.find(source => source.id === record.source) || sources[0]);
   const episode = source?.episodes[record.episode];
@@ -224,9 +233,12 @@ function recordCard(record, { isContinue = false, favorite = false, from } = {})
   const title = record.title || known?.title || '最近观看';
   const subtitle = favorite ? record.label || known?.label || '' :
     [record.episodeTitle || episode?.title, record.position > 0 ? displayTime(record.position) : ''].filter(Boolean).join(' · ');
-  const arrow = icon(isContinue ? 'play' : 'arrow');
-  arrow.classList.add('link-icon');
-  item.append(linkText(isContinue ? `继续观看 · ${title}` : title, subtitle), arrow);
+  item.append(linkText(isContinue ? `继续观看 · ${title}` : title, subtitle));
+  if (!selectable) {
+    const arrow = icon(isContinue ? 'play' : 'arrow');
+    arrow.classList.add('link-icon');
+    item.append(arrow);
+  }
   return item;
 }
 

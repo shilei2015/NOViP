@@ -214,7 +214,8 @@ async function search(query, { submit = false, resume } = {}) {
 searchForm.addEventListener('submit', event => {
   event.preventDefault();
   queryInput.blur();
-  const query = queryInput.value.trim();
+  const input = queryInput.value.trim();
+  const query = platformUrl(extractSharedUrl(input))?.href || input;
   history.replaceState(history.state, '', searchUrl(query));
   search(query, { submit: true });
 });

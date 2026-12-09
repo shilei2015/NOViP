@@ -85,6 +85,22 @@ function episodeUrlKey(value) {
   if (url && ['www.iqiyi.com', 'm.iqiyi.com'].includes(url.hostname) && /^\/[vwp]_[a-z0-9]+\.html$/i.test(url.pathname)) {
     return 'iqiyi:' + url.pathname;
   }
+  if (url) {
+    const { hostname, pathname } = url;
+    if (hostname.endsWith('.youku.com')) {
+      const id = pathname.match(/^\/(?:alipay_video|video|v_show)\/id_([a-zA-Z0-9_+=%-]+)\.html$/)?.[1];
+      if (id) return 'youku:' + id.replace(/%3D/ig, '=').replace(/%2B/ig, '+');
+    }
+    if (hostname.endsWith('.bilibili.com') && /^\/bangumi\/play\/(?:ep|ss)\d+\/?$/.test(pathname)) {
+      return 'bilibili:' + pathname.replace(/\/$/, '');
+    }
+    if (hostname.endsWith('.mgtv.com') && /^\/b\/\d+\/\d+\.html$/.test(pathname)) return 'mgtv:' + pathname;
+    if (hostname.endsWith('.sohu.com') && pathname.startsWith('/v/')) return 'sohu:' + pathname;
+    if (hostname.endsWith('.le.com')) {
+      const id = pathname.match(/^\/(?:ptv\/vplay\/|vplay_)(\d+)\.html$/)?.[1];
+      if (id) return 'letv:' + id;
+    }
+  }
   return value;
 }
 
@@ -374,16 +390,9 @@ async function selectEpisode(show, source, index, { position = 0, play = false, 
   showPlayerMessage('');
   const native = source.kind === 'native';
   const embedded = source.kind === 'resolver';
-  const manualEpisodes = embedded && source.url !== aiboxResolverUrl && source.episodes.length > 1;
   player.dataset.embedded = String(embedded);
-  byId('next-episode-label').hidden = !manualEpisodes;
-  let playbackHelp = embedded ? '播放和倍速请使用画面内控件。' : '双击播放 / 暂停 · 横向拖动调整进度 · 长按 3 倍速';
-  if (manualEpisodes) {
-    playbackHelp = '当前片源需要手动点击「下一集」。';
-    const autoplaySource = sourcesFor(show).find(item => item.kind === 'native' && item.episodes.length > 1);
-    if (autoplaySource) playbackHelp += `如需自动连播，可切换到「${autoplaySource.name}」。`;
-  }
-  byId('gesture-help').textContent = playbackHelp;
+  byId('gesture-help').textContent = embedded ? '播放和倍速请使用画面内控件。' :
+    '双击播放 / 暂停 · 横向拖动调整进度 · 长按 3 倍速';
   byId('player-title').textContent = `${show.title} · ${title}`;
   renderLoadSpeed();
   setLoading(!reuse, `正在加载 ${title}…`);
@@ -523,7 +532,6 @@ function renderEpisodeOptions(show, source) {
 
 function updateEpisodeSelection() {
   const { show, source, index } = active;
-  byId('episode-panel').hidden = source.episodes.length < 2 && sourcesFor(show).length < 2;
   for (const [offset, button] of [...episodeList.children].entries()) {
     button.setAttribute('aria-pressed', String(episodeRange * episodesPerRange + offset === index));
   }
@@ -534,6 +542,7 @@ function updateEpisodeSelection() {
   nextEpisode.disabled = index + 1 >= source.episodes.length;
   chooseEpisode.hidden = source.episodes.length < 2;
   moreEpisodes.hidden = !show.episodesIncomplete && (!show.more || source.episodes.length >= show.more.lastEpisode);
+  episodePanel.hidden = source.episodes.length < 2 && sourcesFor(show).length < 2 && moreEpisodes.hidden;
   if (!moreEpisodes.hidden) {
     moreEpisodes.href = show.coverId ? `${tencentOrigin}/x/cover/${show.coverId}.html` : episodePageUrl(show, source.episodes[0]);
     moreEpisodes.querySelector('span').textContent = '在原站查看全部集数';
@@ -582,9 +591,10 @@ function watchSelection(show) {
   const saved = readRecords(favoritesKey).find(matchesShow);
   show = { ...show, id: record?.id || saved?.id || show.id };
   const sources = sourcesFor(show);
-  const savedSource = record && sources.find(item => item.id === record.source || item.id === 'qq-' + record.source ||
-    !item.ownerId && record.source === show.id + ':' + item.id ||
-    item.ownerId === record.id && (item.originalId === record.source || item.originalId === 'qq-' + record.source));
+  const savedSourceId = record?.source?.replace(/(^|[-:])789$/, '$1aibox');
+  const savedSource = savedSourceId && sources.find(item => item.id === savedSourceId || item.id === 'qq-' + savedSourceId ||
+    !item.ownerId && savedSourceId === show.id + ':' + item.id ||
+    item.ownerId === record.id && (item.originalId === savedSourceId || item.originalId === 'qq-' + savedSourceId));
   const source = savedSource || sources[0];
   const requestedIndex = source.episodes.findIndex(episode => episodeUrlKey(episodePageUrl(show, episode)) === episodeUrlKey(show.initialEpisodeUrl));
   let index = -1;
@@ -645,7 +655,12 @@ function updateWatchDetails(details) {
   const episodeKey = episode => episodeUrlKey(episodePageUrl(show, episode));
   const current = source.episodes[index];
   let updatedIndex = updatedSource?.episodes.findIndex(episode => episodeKey(episode) === episodeKey(current));
-  if ((updatedSource?.originalId || updatedSource?.id)?.startsWith('qq-') && updatedIndex < 0) {
+  if (updatedSource && updatedIndex < 0 && show.initialEpisodeUrl && details.initialEpisodeUrl &&
+      episodeKey(current) === episodeUrlKey(show.initialEpisodeUrl)) {
+    updatedIndex = updatedSource.episodes.findIndex(episode => episodeKey(episode) === episodeUrlKey(details.initialEpisodeUrl));
+    if (updatedIndex >= 0 && active.frame) active.resolverEpisodeAlias = current.url;
+  }
+  if (updatedSource?.kind === 'resolver' && updatedIndex < 0) {
     const episodes = [...updatedSource.episodes, {
       ...current, title: '当前链接', number: undefined,
     }];
@@ -731,7 +746,7 @@ async function openWatchPage() {
     detailPath = '/api/show/' + assetId;
   } else if (knownShow?.coverId || (!id || id === 'direct') && platformUrl(url)) {
     const page = knownShow?.coverId ? tencentOrigin + '/x/cover/' + knownShow.coverId + '.html' : url;
-    detailPath = '/api/platform/resolve?' + new URLSearchParams({ url: page });
+    detailPath = '/api/platform/resolve?' + new URLSearchParams({ url: page, q: lookup });
     previewPath = detailPath + '&preview=1';
   }
   try {
@@ -1098,7 +1113,9 @@ function receiveResolverStatus(data) {
   }
   if (typeof token === 'string') {
     if (active.pendingEpisodeUrl && episodeUrlKey(token) !== episodeUrlKey(active.pendingEpisodeUrl)) return;
-    const index = active.source.episodes.findIndex(episode => episodeUrlKey(episodePageUrl(active.show, episode)) === episodeUrlKey(token));
+    const key = episodeUrlKey(token);
+    const index = key === episodeUrlKey(active.resolverEpisodeAlias) ? active.index :
+      active.source.episodes.findIndex(episode => episodeUrlKey(episodePageUrl(active.show, episode)) === key);
     if (index < 0) return;
     active.resolverReady = true;
     if (active.pendingEpisodeUrl) {
@@ -1139,18 +1156,22 @@ function receiveResolverStatus(data) {
     if (!reached && !pastEnd && !playingEarlier) return;
     active.resumePosition = 0;
   }
+  const priorPosition = active.position;
   if (Number.isFinite(state.position)) active.position = Math.max(0, state.position);
   if (state.paused === false && !state.ended) {
-    active.started = true;
     setLoading(false);
-    if (active.resumePromptShown) showPlayerMessage('');
-    active.promptForResume = false;
-    active.resumePromptShown = false;
+    active.resumePausedAt = undefined;
+    if (!active.promptForResume || active.position > priorPosition && active.position > active.lastSaved) {
+      active.started = true;
+      active.promptForResume = false;
+      if (active.resumePromptShown) showPlayerMessage('');
+      active.resumePromptShown = false;
+    }
   } else if (active.promptForResume && state.paused && !state.ended && active.duration > 0 &&
       !document.hidden && !active.resumePromptShown) {
     active.resumePausedAt ??= performance.now();
     if (performance.now() - active.resumePausedAt >= 1500) {
-      showPlayerMessage('点画面内的播放键，接着上次的位置看。');
+      showPlayerMessage(`已定位到 ${displayTime(active.position)}，点画面内的播放键继续。`);
       active.resumePromptShown = true;
     }
   }

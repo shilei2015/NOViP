@@ -1,40 +1,84 @@
-function renderHistory() {
-  const records = readHistory();
-  byId('history-list').replaceChildren(...records.map(record => recordCard(record, { from: 'recent' })));
-  byId('history-empty').hidden = records.length > 0;
-}
-
-function renderFavorites() {
-  const records = readRecords(favoritesKey);
-  const list = byId('favorites-list');
-  const status = byId('favorites-status');
-  list.replaceChildren(...records.map((record, index) => {
-    const row = document.createElement('div');
-    row.className = 'favorite-row';
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'secondary';
-    remove.textContent = '取消收藏';
-    remove.setAttribute('aria-label', `取消收藏 ${record.title}`);
-    remove.addEventListener('click', () => {
-      if (!setFavorite(record, false)) {
-        status.textContent = '浏览器暂时无法保存收藏。';
-        status.hidden = false;
-        return;
-      }
-      renderFavorites();
-      const buttons = list.querySelectorAll('button');
-      (buttons[Math.min(index, buttons.length - 1)] || byId('favorites-empty').querySelector('a')).focus();
-    });
-    row.append(recordCard(record, { favorite: true, from: 'favorites' }), remove);
-    return row;
-  }));
-  status.hidden = true;
-  byId('favorites-empty').hidden = records.length > 0;
-}
-
 const isFavoritesPage = Boolean(byId('favorites-list'));
-const renderCollection = isFavoritesPage ? renderFavorites : renderHistory;
+const recordKey = isFavoritesPage ? favoritesKey : historyKey;
+const list = byId(isFavoritesPage ? 'favorites-list' : 'history-list');
+const empty = byId(isFavoritesPage ? 'favorites-empty' : 'history-empty');
+const manage = byId('manage-records');
+const actions = byId('record-actions');
+const selectAll = byId('select-all-records');
+const remove = byId('remove-records');
+const status = byId('record-status');
+const selected = new Set();
+list.classList.toggle('favorite-list', isFavoritesPage);
+let managing = false;
+let records = [];
+
+function updateSelection() {
+  byId('record-count').textContent = `已选 ${selected.size} 项`;
+  selectAll.checked = records.length > 0 && records.every(record => selected.has(record.id));
+  selectAll.indeterminate = selected.size > 0 && !selectAll.checked;
+  remove.disabled = selected.size === 0;
+}
+
+function renderCollection() {
+  records = readRecords(recordKey);
+  const ids = new Set(records.map(record => record.id));
+  for (const id of selected) {
+    if (!ids.has(id)) selected.delete(id);
+  }
+  if (!records.length) managing = false;
+  manage.hidden = records.length === 0;
+  empty.hidden = records.length > 0;
+  manage.textContent = managing ? '完成' : '管理';
+  manage.setAttribute('aria-expanded', String(managing));
+  actions.hidden = !managing;
+  list.replaceChildren(...records.map(record => {
+    const card = recordCard(record, { favorite: isFavoritesPage, from: isFavoritesPage ? 'favorites' : 'recent', selectable: managing });
+    if (!managing) return card;
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = selected.has(record.id);
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) selected.add(record.id);
+      else selected.delete(record.id);
+      updateSelection();
+    });
+    card.prepend(checkbox);
+    return card;
+  }));
+  updateSelection();
+}
+
+manage.addEventListener('click', () => {
+  managing = !managing;
+  selected.clear();
+  status.hidden = true;
+  renderCollection();
+});
+
+selectAll.addEventListener('change', () => {
+  selected.clear();
+  if (selectAll.checked) records.forEach(record => selected.add(record.id));
+  for (const [index, checkbox] of [...list.querySelectorAll('input')].entries()) {
+    checkbox.checked = selected.has(records[index].id);
+  }
+  updateSelection();
+});
+
+remove.addEventListener('click', () => {
+  const current = readRecords(recordKey);
+  const remaining = current.filter(record => !selected.has(record.id));
+  const removed = current.length - remaining.length;
+  if (removed && !writeStorage(recordKey, JSON.stringify(remaining))) {
+    status.textContent = '浏览器暂时无法保存修改，请重试。';
+    status.hidden = false;
+    return;
+  }
+  selected.clear();
+  renderCollection();
+  status.textContent = isFavoritesPage ? `已取消 ${removed} 项收藏。` : `已删除 ${removed} 条观看记录。`;
+  status.hidden = !removed;
+  (managing ? selectAll : manage.hidden ? empty.querySelector('a') : manage).focus();
+});
 
 function openLegacyHomePage() {
   if (isFavoritesPage) return false;
@@ -56,6 +100,6 @@ function openLegacyHomePage() {
 
 window.addEventListener('pageshow', renderCollection);
 window.addEventListener('storage', event => {
-  if (event.key === (isFavoritesPage ? favoritesKey : historyKey) || event.key === null) renderCollection();
+  if (event.key === recordKey || event.key === null) renderCollection();
 });
 if (!openLegacyHomePage()) renderCollection();

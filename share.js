@@ -1,10 +1,5 @@
 const shareParams = new URLSearchParams(location.search);
 
-function extractSharedUrl(value) {
-  const match = value?.match(/https?:\/\/[^\s<>"']+/iu);
-  return match?.[0].replace(/[.,!?;:，。！？；：、）》】]+$/u, '') || '';
-}
-
 function supportedSharedUrl(value) {
   const url = webUrl(value);
   if (!url) return null;

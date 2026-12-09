@@ -1,7 +1,7 @@
 const scope = self.registration.scope;
 const basePath = new URL(scope).pathname;
 const cachePrefix = 'pianke:';
-const revision = '20261209.9';
+const revision = '20261209.11';
 const cacheName = cachePrefix + scope + revision;
 const pages = new Set(['index.html', 'recent.html', 'search.html', 'library.html', 'favorites.html', 'watch.html', 'receive.html']);
 const scriptsAndStyles = ['styles.css', 'catalog.js', 'shared.js', 'collection.js', 'search.js', 'share.js', 'app.js', 'assets/icons.svg'];
