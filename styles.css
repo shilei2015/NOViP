@@ -33,7 +33,23 @@ h2 { font-size: 19px; line-height: 1.35; }
 .platform-menu-button svg { width: 19px; height: 19px; }
 .platform-menu { position: absolute; z-index: 12; top: calc(100% + 8px); right: 0; width: min(290px, calc(100vw - 32px)); display: grid; gap: 6px; padding: 8px; border: 1px solid var(--stroke); border-radius: 14px; background: #10191cf7; box-shadow: 0 14px 36px #0006; }
 .platform-menu-item { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 7px 8px; border-radius: 9px; }
+.platform-menu-item { width: 100%; border: 0; text-align: left; background: transparent; }
 .platform-menu-item:hover, .platform-menu-item:focus-visible { background: var(--surface-raised); }
+.platform-browser { width: min(1100px, calc(100vw - 24px)); height: min(900px, calc(100dvh - 24px)); max-width: none; max-height: none; padding: 0; overflow: hidden; border: 1px solid var(--stroke); border-radius: 16px; background: var(--page); color: var(--text); }
+.platform-browser::backdrop { background: #05090bd9; backdrop-filter: blur(4px); }
+.platform-browser-shell { display: flex; width: 100%; height: 100%; flex-direction: column; }
+.platform-browser-header { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--stroke); }
+.platform-browser-header h2 { font-size: 16px; }
+.platform-browser-actions { display: flex; gap: 7px; }
+.platform-browser-actions .secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding-inline: 10px; }
+#platform-frame { flex: 1; width: 100%; min-height: 0; border: 0; background: white; }
+.platform-handoff { display: grid; flex: none; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--stroke); }
+.platform-handoff > button { min-height: 44px; }
+#platform-url-form { display: flex; gap: 8px; min-width: 0; }
+#platform-url-form .search-field { min-height: 44px; }
+#platform-url-form input { min-width: 0; font-size: 14px; }
+#platform-url-form .primary { min-height: 44px; padding-inline: 12px; border-radius: 10px; }
+#platform-handoff-status { grid-column: 1 / -1; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .tab-page main { padding-bottom: calc(86px + env(safe-area-inset-bottom)); }
 .app-tabs {
   position: fixed;
@@ -246,6 +262,15 @@ h2 { font-size: 19px; line-height: 1.35; }
   .primary svg { display: none; }
   .search-field { padding-inline: 10px; gap: 7px; }
   .search-field svg { width: 17px; height: 17px; }
+  .platform-browser { width: 100%; height: 100dvh; border-radius: 0; }
+  .platform-browser-header { padding: 7px 9px; }
+  .platform-browser-header h2 { font-size: 14px; }
+  .platform-browser-actions { gap: 5px; }
+  .platform-browser-actions .secondary { min-height: 38px; padding-inline: 8px; font-size: 12px; }
+  .platform-handoff { grid-template-columns: 1fr auto; gap: 6px; padding: 7px 8px calc(7px + env(safe-area-inset-bottom)); }
+  #platform-handoff-button { min-height: 40px; padding-inline: 9px; font-size: 12px; }
+  #platform-url-form { grid-column: 1 / -1; grid-row: 2; gap: 6px; }
+  #platform-url-form .primary { padding-inline: 9px; font-size: 12px; }
   .watch-grid { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .episode-panel { padding: 10px 12px 12px; }
   .episode-heading { margin-bottom: 3px; }

@@ -3,31 +3,64 @@ const queryInput = byId('query');
 const searchResults = byId('search-results');
 const platformMenuButton = byId('platform-menu-button');
 const platformMenu = byId('platform-menu');
+const platformBrowser = byId('platform-browser');
+const platformFrame = byId('platform-frame');
+const platformOpenExternal = byId('platform-open-external');
+const platformHandoffButton = byId('platform-handoff-button');
+const platformUrlForm = byId('platform-url-form');
+const platformUrlInput = byId('platform-url');
+const platformHandoffStatus = byId('platform-handoff-status');
 const platforms = [
-  { key: 'tencent', name: '腾讯视频', icon: '腾', domain: 'qq.com', search: 'https://v.qq.com/x/search/?q=' },
-  { key: 'iqiyi', name: '爱奇艺', icon: '爱', domain: 'iqiyi.com', search: 'https://www.iqiyi.com/so/q_' },
-  { key: 'youku', name: '优酷', icon: '优', domain: 'youku.com', search: 'https://so.youku.com/search_video/q_' },
-  { key: 'bilibili', name: '哔哩哔哩', icon: '哔', domain: 'bilibili.com', search: 'https://search.bilibili.com/all?keyword=' },
-  { key: 'mgtv', name: '芒果 TV', icon: '芒', domain: 'mgtv.com', search: 'https://so.mgtv.com/so?k=' },
+  { key: 'tencent', name: '腾讯视频', icon: '腾', domain: 'qq.com', home: 'https://v.qq.com/' },
+  { key: 'iqiyi', name: '爱奇艺', icon: '爱', domain: 'iqiyi.com', home: 'https://www.iqiyi.com/' },
+  { key: 'youku', name: '优酷', icon: '优', domain: 'youku.com', home: 'https://www.youku.com/' },
+  { key: 'bilibili', name: '哔哩哔哩', icon: '哔', domain: 'bilibili.com', home: 'https://www.bilibili.com/' },
+  { key: 'mgtv', name: '芒果 TV', icon: '芒', domain: 'mgtv.com', home: 'https://www.mgtv.com/' },
 ];
 let searchRequest;
 const searchSnapshotKey = 'pianke.search-results.v1';
 
 function renderPlatformMenu() {
-  const query = queryInput.value.trim();
   platformMenu.replaceChildren(...platforms.map(platform => {
-    const link = document.createElement('a');
-    link.className = 'platform-menu-item';
-    link.href = platform.search + encodeURIComponent(query);
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
+    const button = document.createElement('button');
+    button.className = 'platform-menu-item';
+    button.type = 'button';
     const badge = document.createElement('span');
     badge.className = 'source-badge';
     badge.dataset.platform = platform.key;
     badge.textContent = platform.icon;
-    link.append(badge, linkText(platform.name, query ? '搜索「' + query + '」' : '打开平台搜索'));
-    return link;
+    button.append(badge, linkText(platform.name, '打开平台主页'));
+    button.addEventListener('click', () => openPlatform(platform));
+    return button;
   }));
+}
+
+function openPlatform(platform) {
+  byId('platform-browser-title').textContent = platform.name;
+  platformOpenExternal.href = platform.home;
+  platformFrame.title = `${platform.name}主页`;
+  platformFrame.src = platform.home;
+  platformUrlInput.value = '';
+  platformUrlForm.hidden = true;
+  platformHandoffStatus.hidden = true;
+  platformMenu.hidden = true;
+  platformMenuButton.setAttribute('aria-expanded', 'false');
+  platformBrowser.showModal();
+}
+
+function sendPlatformLinkToSearch(value) {
+  const url = webUrl(value.trim());
+  if (!url || !platformUrl(url.href)) {
+    platformHandoffStatus.textContent = '请粘贴支持平台的播放页链接。';
+    platformHandoffStatus.hidden = false;
+    platformUrlInput.focus();
+    return;
+  }
+  const query = url.href;
+  platformBrowser.close();
+  queryInput.value = query;
+  history.replaceState(null, '', searchUrl(query));
+  search(query, { submit: true });
 }
 
 platformMenuButton.addEventListener('click', () => {
@@ -40,6 +73,28 @@ document.addEventListener('click', event => {
   if (platformMenu.hidden || platformMenu.contains(event.target) || platformMenuButton.contains(event.target)) return;
   platformMenu.hidden = true;
   platformMenuButton.setAttribute('aria-expanded', 'false');
+});
+byId('platform-browser-close').addEventListener('click', () => platformBrowser.close());
+platformBrowser.addEventListener('click', event => {
+  if (event.target === platformBrowser) platformBrowser.close();
+});
+platformBrowser.addEventListener('close', () => { platformFrame.src = 'about:blank'; });
+platformHandoffButton.addEventListener('click', () => {
+  try {
+    const url = platformFrame.contentWindow.location.href;
+    if (url !== 'about:blank' && platformUrl(url)) {
+      sendPlatformLinkToSearch(url);
+      return;
+    }
+  } catch { /* Platform pages are cross-origin and protect their current URL. */ }
+  platformUrlForm.hidden = false;
+  platformHandoffStatus.textContent = '浏览器限制应用读取平台地址，请复制当前播放页链接并粘贴到这里。';
+  platformHandoffStatus.hidden = false;
+  platformUrlInput.focus();
+});
+platformUrlForm.addEventListener('submit', event => {
+  event.preventDefault();
+  sendPlatformLinkToSearch(platformUrlInput.value);
 });
 
 async function searchCatalog(query, signal, onPartial) {
@@ -145,6 +200,15 @@ async function search(query, { submit = false, resume } = {}) {
         refresh = false;
       }
       if (request.signal.aborted) return;
+      if (submit) {
+        const href = watchRoute(show.id, {
+          from: 'search', query: url.href, lookupQuery: show.lookupQuery || show.title,
+          grouped: show.members?.length > 1,
+        });
+        prepareWatch(href, show, refresh);
+        location.assign(href);
+        return;
+      }
       showResults({ heading, shows: [show], refresh });
     } catch {
       if (request.signal.aborted) return;
@@ -187,8 +251,8 @@ async function search(query, { submit = false, resume } = {}) {
   }
   showResults({ heading,
     message: !data || unavailable.length ? '部分搜索来源暂时无法访问，可到平台继续搜索。' : `暂未找到「${query}」。`,
-    links: platforms.map(platform => ({ url: platform.search + encodeURIComponent(query),
-      title: platform.name, description: '到平台搜索', platform })),
+    links: platforms.map(platform => ({ url: platform.home,
+      title: platform.name, description: '打开平台主页', platform })),
   });
 }
 

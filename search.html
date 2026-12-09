@@ -9,10 +9,10 @@
   <link rel="apple-touch-icon" href="./assets/app-icon-192.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
-  <link rel="stylesheet" href="./styles.css?v=20261208.5">
-  <script src="./catalog.js?v=20261208.5" defer></script>
-  <script src="./shared.js?v=20261208.5" defer></script>
-  <script src="./search.js?v=20261208.5" defer></script>
+  <link rel="stylesheet" href="./styles.css?v=20261209.1">
+  <script src="./catalog.js?v=20261209.1" defer></script>
+  <script src="./shared.js?v=20261209.1" defer></script>
+  <script src="./search.js?v=20261209.1" defer></script>
 </head>
 <body class="tab-page">
   <main class="shell">
@@ -21,17 +21,17 @@
         <h1 id="search-heading">搜片</h1>
         <div class="page-actions">
           <button class="secondary install-app" type="button" hidden>安装应用</button>
-          <button id="platform-menu-button" class="secondary platform-menu-button" type="button" aria-expanded="false" aria-controls="platform-menu" aria-label="打开平台入口"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261208.5#i-library"></use></svg></button>
+          <button id="platform-menu-button" class="secondary platform-menu-button" type="button" aria-expanded="false" aria-controls="platform-menu" aria-label="打开平台主页"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.1#i-library"></use></svg></button>
           <div class="platform-menu" id="platform-menu" hidden></div>
         </div>
       </header>
       <div class="search-hero">
         <form id="search-form" role="search">
           <label class="search-field">
-            <svg><use href="./assets/icons.svg?v=20261208.5#i-search"></use></svg>
+            <svg><use href="./assets/icons.svg?v=20261209.1#i-search"></use></svg>
             <input id="query" type="search" aria-label="搜索片名或粘贴视频链接" placeholder="搜片名，或粘贴视频链接" autocomplete="off" enterkeyhint="search" required>
           </label>
-          <button type="submit" class="primary">搜索 <svg><use href="./assets/icons.svg?v=20261208.5#i-arrow"></use></svg></button>
+          <button type="submit" class="primary">搜索 <svg><use href="./assets/icons.svg?v=20261209.1#i-arrow"></use></svg></button>
         </form>
       </div>
       <section id="results" aria-labelledby="result-heading" hidden>
@@ -42,10 +42,34 @@
     </section>
   </main>
 
+  <dialog class="platform-browser" id="platform-browser" aria-labelledby="platform-browser-title">
+    <div class="platform-browser-shell">
+      <header class="platform-browser-header">
+        <h2 id="platform-browser-title"></h2>
+        <div class="platform-browser-actions">
+          <a class="secondary" id="platform-open-external" target="_blank" rel="noopener noreferrer">在新标签打开</a>
+          <button class="secondary" id="platform-browser-close" type="button" aria-label="关闭平台主页">关闭</button>
+        </div>
+      </header>
+      <iframe id="platform-frame" title="平台主页" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+      <footer class="platform-handoff">
+        <button class="secondary" id="platform-handoff-button" type="button">搜索当前播放页</button>
+        <form id="platform-url-form" hidden>
+          <label class="search-field">
+            <svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.1#i-external"></use></svg>
+            <input id="platform-url" type="url" inputmode="url" placeholder="粘贴平台播放页链接" aria-label="平台播放页链接" autocomplete="url">
+          </label>
+          <button type="submit" class="primary">链接搜索</button>
+        </form>
+        <p id="platform-handoff-status" role="status" hidden></p>
+      </footer>
+    </div>
+  </dialog>
+
   <nav class="app-tabs" aria-label="主导航">
-    <a href="./"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261208.5#i-history"></use></svg><span>最近观看</span></a>
-    <a href="./search.html" aria-current="page"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261208.5#i-search"></use></svg><span>搜片</span></a>
-    <a href="./favorites.html"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261208.5#i-bookmark"></use></svg><span>收藏</span></a>
+    <a href="./"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.1#i-history"></use></svg><span>最近观看</span></a>
+    <a href="./search.html" aria-current="page"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.1#i-search"></use></svg><span>搜片</span></a>
+    <a href="./favorites.html"><svg aria-hidden="true"><use href="./assets/icons.svg?v=20261209.1#i-bookmark"></use></svg><span>收藏</span></a>
   </nav>
 </body>
 </html>
