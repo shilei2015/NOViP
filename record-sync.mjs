@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 const transfers = new Map();
 const maxBytes = 1024 * 1024;
 const lifetime = 10 * 60 * 1000;
+const isLocal = address => /^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.)/.test(address);
 
 export async function recordSync(req, res, path, port, reply, pagesOrigin) {
   const origin = req.headers.origin;

@@ -74,7 +74,9 @@ sendRecords.addEventListener('click', async () => {
     linksPanel.hidden = false;
     showTransferStatus('');
   } catch (error) {
-    showTransferStatus(error.message);
+    showTransferStatus(error instanceof TypeError
+      ? '无法连接在线同步服务，请稍后重试。'
+      : error.message);
   } finally {
     sendRecords.disabled = false;
   }
