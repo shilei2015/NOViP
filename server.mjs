@@ -132,8 +132,15 @@ createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
   if (path === '/api/record-sync' || path.startsWith('/api/record-sync/')) {
+    res.setHeader('Vary', 'Origin');
+    if (req.headers.origin === pagesOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', pagesOrigin);
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    }
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
     try {
-      return await recordSync(req, res, path, req.socket.localPort, reply);
+      return await recordSync(req, res, path, req.socket.localPort, reply, pagesOrigin);
     } catch {
       return reply(res, 500, { error: '同步服务暂时不可用。' });
     }

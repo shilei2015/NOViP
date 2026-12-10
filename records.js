@@ -9,11 +9,10 @@ transferDialog.innerHTML = `
     <button class="secondary" type="button" id="records-export">导出文件</button>
     <button class="secondary" type="button" id="records-import">导入文件</button>
     <input type="file" id="records-file" accept=".json,application/json" hidden>
-    <button class="secondary" type="button" id="records-send">生成局域网链接</button>
-    <button class="secondary" type="button" id="records-receive" hidden>接收并合并</button>
+    <button class="secondary" type="button" id="records-send">生成在线同步链接</button>
   </div>
   <div id="records-links" hidden>
-    <p>两台设备需要连接同一局域网。电脑有多个网卡时会显示多个地址，请选择能被另一台设备访问的二维码或链接。链接在 10 分钟后失效。</p>
+    <p>接收设备扫码打开链接即可自动合并记录。同步链接在 10 分钟后失效。</p>
     <div id="records-link-list"></div>
   </div>
   <p id="transfer-status" role="status" hidden></p>
@@ -24,7 +23,6 @@ document.body.append(transferDialog);
 const transferStatus = byId('transfer-status');
 const transferFile = byId('records-file');
 const sendRecords = byId('records-send');
-const receiveRecords = byId('records-receive');
 const recordFields = ['title', 'label', 'source', 'episodeTitle', 'episodeUrl', 'lookupQuery'];
 
 function showTransferStatus(message) {
@@ -80,10 +78,11 @@ function mergeRecords(backup) {
 }
 
 async function syncRequest(path = '', data) {
-  const response = await fetch('./api/record-sync' + path, {
+  const syncOrigin = location.hostname.endsWith('.github.io') ? 'https://novip-web.onrender.com' : location.origin;
+  const response = await fetch(new URL('/api/record-sync' + path, syncOrigin), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(data ?? {}),
+    body: JSON.stringify(data ?? { action: 'receive' }),
     signal: AbortSignal.timeout(15000),
   });
   const result = await response.json().catch(() => ({}));
@@ -151,30 +150,30 @@ sendRecords.addEventListener('click', async () => {
   }
 });
 
+let receivingToken = '';
+async function receiveTransfer(token) {
+  if (receivingToken === token) return;
+  receivingToken = token;
+  showTransferStatus('正在接收并合并记录…');
+  try {
+    const path = '/' + token;
+    mergeRecords(await syncRequest(path));
+    history.replaceState(history.state, '', location.pathname + location.search);
+    showTransferStatus('已自动接收并合并记录。');
+    await syncRequest(path, { saved: true });
+  } catch (error) {
+    showTransferStatus(error.message + ' 请确认两台设备仍连接同一局域网后重新打开同步链接。');
+  } finally {
+    receivingToken = '';
+  }
+}
+
 function showIncomingTransfer() {
-  receiveRecords.hidden = !/^#sync=[a-f0-9]{32}$/.test(location.hash);
-  if (receiveRecords.hidden) return;
-  showTransferStatus('接收后将合并到当前浏览器的观看记录和收藏。');
+  const token = location.hash.match(/^#sync=([a-f0-9]{32})$/)?.[1];
+  if (!token) return;
   if (!transferDialog.open) transferDialog.showModal();
+  receiveTransfer(token);
 }
 
 addEventListener('hashchange', showIncomingTransfer);
 showIncomingTransfer();
-
-receiveRecords.addEventListener('click', async () => {
-  const token = location.hash.match(/^#sync=([a-f0-9]{32})$/)?.[1];
-  if (!token) return;
-  receiveRecords.disabled = true;
-  try {
-    const path = '/' + token;
-    mergeRecords(await syncRequest(path));
-    receiveRecords.hidden = true;
-    history.replaceState(history.state, '', location.pathname + location.search);
-    showTransferStatus('已接收并合并记录。');
-    await syncRequest(path + '?saved=1');
-  } catch (error) {
-    showTransferStatus(receiveRecords.hidden ? '已合并记录。同步链接将在到期后失效。' : error.message);
-  } finally {
-    receiveRecords.disabled = false;
-  }
-});

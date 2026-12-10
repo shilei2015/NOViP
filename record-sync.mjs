@@ -1,19 +1,17 @@
 import { randomBytes } from 'node:crypto';
-import { networkInterfaces } from 'node:os';
 
 const transfers = new Map();
 const maxBytes = 1024 * 1024;
 const lifetime = 10 * 60 * 1000;
-const isLocal = address => /^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\.)/.test(address);
 
-export async function recordSync(req, res, path, port, reply) {
+export async function recordSync(req, res, path, port, reply, pagesOrigin) {
+  const origin = req.headers.origin;
+  const isPages = origin === pagesOrigin || origin === `${pagesOrigin}/`;
   const address = req.socket.remoteAddress.replace(/^::ffff:/, '');
-  if (process.env.RENDER || req.headers.forwarded || req.headers['x-forwarded-for'] ||
-      (!isLocal(address) && address !== '::1')) {
-    return reply(res, 403, { error: '请通过局域网访问片刻。' });
-  }
-  if (req.method !== 'POST' || req.headers['sec-fetch-site'] === 'cross-site' ||
-      req.headers['content-type'] !== 'application/json') {
+  const localRequest = !process.env.RENDER && !req.headers.forwarded && !req.headers['x-forwarded-for'] &&
+    (isLocal(address) || address === '::1');
+  if (!isPages && !localRequest) return reply(res, 403, { error: '同步链接无效。' });
+  if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json') {
     return reply(res, 405, { error: '同步请求无效。' });
   }
 
@@ -26,20 +24,23 @@ export async function recordSync(req, res, path, port, reply) {
     const transfer = transfers.get(token);
     if (!transfer) return reply(res, 404, { error: '同步链接已过期或已使用，请重新生成。' });
     // Keep the snapshot available until the recipient confirms it was saved.
-    if (path === req.url) return reply(res, 200, transfer.backup);
-    if (req.url.endsWith('?saved=1')) {
-      transfers.delete(token);
-      return reply(res, 200, {});
+    try {
+      const acknowledgement = JSON.parse(await req.text());
+      if (acknowledgement?.saved === true) {
+        transfers.delete(token);
+        return reply(res, 200, {});
+      }
+      const request = JSON.parse(JSON.stringify(acknowledgement));
+      if (request?.action !== 'receive') return reply(res, 400, { error: '同步请求无效。' });
+      return reply(res, 200, transfer.backup);
+    } catch {
+      return reply(res, 400, { error: '同步请求无效。' });
     }
-    return reply(res, 400, { error: '同步请求无效。' });
   }
   if (path !== '/api/record-sync') return reply(res, 404, { error: '找不到同步链接。' });
   if (transfers.size >= 12) return reply(res, 429, { error: '当前同步链接过多，请稍后重试。' });
 
-  const hosts = [...new Set(Object.values(networkInterfaces()).flat()
-    .filter(item => item.family === 'IPv4' && !item.internal && isLocal(item.address))
-    .map(item => item.address))];
-  if (!hosts.length) return reply(res, 503, { error: '没有找到局域网 IPv4 地址。' });
+  if (req.method !== 'POST') return reply(res, 405, { error: '同步请求无效。' });
 
   let size = 0;
   const chunks = [];
@@ -61,8 +62,10 @@ export async function recordSync(req, res, path, port, reply) {
     transfers.set(code, { backup, expires });
     const timer = setTimeout(() => transfers.delete(code), lifetime);
     timer.unref();
-    const links = hosts.map(host => `http://${host}:${port}/#sync=${code}`);
-    return reply(res, 201, { links });
+    const link = process.env.RENDER
+      ? `https://shilei2015.github.io/NOViP/#sync=${code}`
+      : `http://localhost:${port}/#sync=${code}`;
+    return reply(res, 201, { links: [link] });
   } catch {
     return reply(res, 400, { error: '记录文件格式无效。' });
   }
