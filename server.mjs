@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import serve from 'serve-handler';
+import { recordSync } from './record-sync.mjs';
 import { searchPlatforms, platformShow, resolvePlatform } from './platform-catalog.mjs';
 import { mergeShows, searchResults } from './search-results.mjs';
 
@@ -128,9 +129,16 @@ function reply(res, status, data) {
 
 const port = Number(process.env.PORT || 8766);
 createServer(async (req, res) => {
-  if (req.method !== 'GET' && req.method !== 'HEAD') return reply(res, 405, { error: '只支持 GET 和 HEAD。' });
   const url = new URL(req.url, 'http://localhost');
   const path = url.pathname;
+  if (path === '/api/record-sync' || path.startsWith('/api/record-sync/')) {
+    try {
+      return await recordSync(req, res, path, req.socket.localPort, reply);
+    } catch {
+      return reply(res, 500, { error: '同步服务暂时不可用。' });
+    }
+  }
+  if (req.method !== 'GET' && req.method !== 'HEAD') return reply(res, 405, { error: '只支持 GET 和 HEAD。' });
   const preview = url.searchParams.get('preview') === '1';
   if (path.startsWith('/api/')) {
     res.setHeader('Vary', 'Origin');
@@ -170,7 +178,7 @@ createServer(async (req, res) => {
     }
     if (path === '/sw.js') res.setHeader('Cache-Control', 'no-cache');
     if (path === '/manifest.webmanifest') res.setHeader('Content-Type', 'application/manifest+json');
-    if (/^\/(?:|(?:index|watch|recent|favorites|search|library|receive)\.html|styles\.css|manifest\.webmanifest|(?:sw|app|catalog|collection|search|share|shared)\.js|assets\/[a-zA-Z0-9_.-]+)$/.test(path)) {
+    if (/^\/(?:|(?:index|watch|recent|favorites|search|library|receive)\.html|styles\.css|manifest\.webmanifest|(?:sw|app|catalog|collection|search|share|shared|records)\.js|assets\/[a-zA-Z0-9_.-]+)$/.test(path)) {
       if (path === '/') req.url = '/index.html';
       return await serve(req, res, { public: root, cleanUrls: false, directoryListing: false });
     }

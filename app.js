@@ -125,7 +125,7 @@ function saveProgress(force = false) {
     id: show.id, source: source.id, episode: index, episodeTitle: episodeDisplayTitle(episode),
     episodeUrl: episodePageUrl(show, episode),
     position, title: show.title, poster: show.poster || '', lookupQuery: show.lookupQuery,
-    grouped: show.grouped,
+    grouped: show.grouped, updatedAt: Date.now(),
   };
   const watchHistory = [record, ...readHistory().filter(item => item.id !== record.id)].slice(0, 20);
   writeStorage(historyKey, JSON.stringify(watchHistory));

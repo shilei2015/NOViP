@@ -267,3 +267,29 @@ h2 { font-size: 19px; line-height: 1.35; }
   .episode { gap: 6px; padding-inline: 6px; }
   .episode img { width: 33px; }
 }
+
+.page-heading .page-actions:has(#transfer-records) { flex-wrap: wrap; justify-content: flex-end; }
+.transfer-dialog {
+  width: min(460px, calc(100% - 32px));
+  padding: 20px;
+  border: 1px solid var(--stroke);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+}
+.transfer-dialog::backdrop { background: #0009; }
+.transfer-dialog h2, .transfer-dialog p, .transfer-actions, #records-links { margin-bottom: 12px; }
+.transfer-dialog p { color: var(--muted); }
+.transfer-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+#records-link-list { display: grid; gap: 8px; }
+#records-link-list input {
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--stroke);
+  border-radius: 6px;
+  background: var(--page);
+  color: var(--text);
+}
+.sync-link-card { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--stroke); border-radius: 10px; }
+.sync-link-card strong { font-size: 14px; }
+.sync-qr { width: 180px; height: 180px; image-rendering: pixelated; background: white; padding: 6px; border-radius: 6px; }
