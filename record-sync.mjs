@@ -25,7 +25,14 @@ export async function recordSync(req, res, path, port, reply, pagesOrigin) {
     if (!transfer) return reply(res, 404, { error: '同步链接已过期或已使用，请重新生成。' });
     // Keep the snapshot available until the recipient confirms it was saved.
     try {
-      const acknowledgement = JSON.parse(await req.text());
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > maxBytes) return reply(res, 413, { error: '同步请求超过 1 MB。' });
+        chunks.push(chunk);
+      }
+      const acknowledgement = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       if (acknowledgement?.saved === true) {
         transfers.delete(token);
         return reply(res, 200, {});
